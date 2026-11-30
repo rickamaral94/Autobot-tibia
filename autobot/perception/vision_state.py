@@ -15,6 +15,27 @@ def trim(mask):
     return mask[ys.min():ys.max()+1, xs.min():xs.max()+1] if len(xs) else None
 
 
+def unique_template(matches, margin):
+    """Return a single winner only when the runner-up is sufficiently different."""
+    ordered = sorted(matches, key=lambda pair: pair[0], reverse=True)
+    if not ordered:
+        return None
+    if len(ordered) > 1 and (ordered[0][0] <= ordered[1][0] or
+                            ordered[0][0] - ordered[1][0] < margin):
+        return None
+    return ordered[0]
+
+
+def container_kind(name, cfg):
+    if cfg.kind is not None:
+        return cfg.kind
+    if name == "corpse" or name.startswith("corpse:"):
+        return "corpse"
+    if name == "depot" or name.startswith("depot:"):
+        return "depot"
+    return "backpack"
+
+
 def read_number(img, cfg, loader):
     if not cfg.region.inside(img.shape):
         return None, 0.0
@@ -40,7 +61,7 @@ def read_number(img, cfg, loader):
                 templates[glyph] = t
     result, scores = [], []
     for segment in runs:
-        best, score = None, -1
+        matches = []
         for glyph, tpl in templates.items():
             # Aspect ratio matters: resizing a narrow "1" to "0" must not match.
             ratio = (segment.shape[1] / segment.shape[0]) / (tpl.shape[1] / tpl.shape[0])
@@ -50,11 +71,12 @@ def read_number(img, cfg, loader):
                 (tpl.shape[1], tpl.shape[0]), Image.Resampling.NEAREST)) > 0
             union = (scaled | tpl).sum()
             match = float((scaled & tpl).sum() / union) if union else 0
-            if match > score:
-                best, score = glyph, match
-        if best is None or score < cfg.threshold:
-            return None, max(0, score)
-        result.append(best)
+            matches.append((match, glyph))
+        winner = unique_template(matches, cfg.match_margin)
+        if winner is None or winner[0] < cfg.threshold:
+            return None, 0.0
+        score, glyph = winner
+        result.append(glyph)
         scores.append(score)
     text = "".join(result)
     if any(g in text for g in ".," if g != cfg.decimal) or text.count(cfg.decimal) > 1:
@@ -83,14 +105,15 @@ def read_container(img, name, cfg, loader, template_score):
         icon = cfg.icon.crop(cell)
         def score(tpl):
             return ncc(icon, tpl) if icon.shape == tpl.shape else -1
-        if score(empty) >= .98:
-            continue
-        matches = [(score(t), item) for item, t in templates.items()]
-        if not matches:
+        matches = [(score(empty), None), *((score(t), item) for item, t in templates.items())]
+        winner = unique_template(matches, cfg.match_margin)
+        if winner is None:
             return None
-        confidence, item = max(matches)
-        if confidence < .95:
-            return None  # one unrecognized slot invalidates this container's quantities
+        confidence, item = winner
+        if confidence < (.98 if item is None else .95):
+            return None  # ambiguous/unknown slots never become empty or a guessed item
+        if item is None:
+            continue
         count = 1
         if item in cfg.stackable:
             if cfg.count is None:
@@ -104,7 +127,7 @@ def read_container(img, name, cfg, loader, template_score):
             count = int(value)
         items[item] += count
         slots.append(ItemSlot(i, item, count))
-    kind = "corpse" if name.startswith("corpse") else "depot" if name == "depot" else "backpack"
+    kind = container_kind(name, cfg)
     return ContainerView(name, kind, tuple(items.items()), cfg.rows*cfg.columns, tuple(slots))
 
 
@@ -126,12 +149,13 @@ def enrich_snapshot(reader, img, snap, now):
             snap.position = Obs(Position(*(int(v) for v, _ in values)), min(conf for _, conf in values), now, src)
     containers, visible_backpacks, all_backpacks_known = [], 0, True
     for name, cfg in c.container_grids.items():
-        if name not in ("corpse", "depot"):
+        is_backpack = container_kind(name, cfg) == "backpack"
+        if is_backpack:
             visible_backpacks += 1
         cont = read_container(img, name, cfg, reader._tpl, matched)
         if cont is not None:
             containers.append(cont)
-        elif name not in ("corpse", "depot"):
+        elif is_backpack:
             all_backpacks_known = False
     if c.container_grids:
         snap.open_containers = Obs(containers, .95, now, src)
@@ -184,13 +208,13 @@ def enrich_snapshot(reader, img, snap, now):
                 break
             crop = cfg.region.crop(img)
             empty = reader._tpl(cfg.empty_template)
-            if empty is not None and empty.shape == crop.shape and ncc(crop,empty) >= .98:
-                equipped[slot] = ""
-                continue
             choices = [(ncc(crop,tpl),item) for item,file in cfg.item_templates.items()
                        if (tpl:=reader._tpl(file)) is not None and tpl.shape==crop.shape]
-            if not choices or max(choices)[0] < .95:
+            if empty is not None and empty.shape == crop.shape:
+                choices.append((ncc(crop,empty), None))
+            winner = unique_template(choices, cfg.match_margin)
+            if winner is None or winner[0] < (.98 if winner[1] is None else .95):
                 break
-            equipped[slot] = max(choices)[1]
+            equipped[slot] = winner[1] or ""
         else:
             snap.equipment = Obs(equipped,.95,now,src)

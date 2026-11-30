@@ -300,3 +300,51 @@ def test_new_training_command_does_not_attack_unknown_creature():
 ])
 def test_invalid_training_methods_are_rejected(data):
     with pytest.raises(ValueError):SkillTask(**data)
+
+
+def test_equipment_manager_invalidates_cache_after_catalog_change():
+    h=base()
+    gear(h,"axe_a","weapon",{"attack":10},"axe")
+    gear(h,"axe_b","weapon",{"attack":20},"axe")
+    sync(h)
+    manager=h.ctrl.equipment_manager
+    assert manager.evaluate()["recommended"]["weapon"]=="axe_b"
+    h.bundle.server.items["axe_a"].gear.stats["attack"]=100
+    assert manager.evaluate()["recommended"]["weapon"]=="axe_a"
+
+
+def test_equipment_manager_invalidates_cache_after_charge_confidence_loss():
+    h=base()
+    gear(h,"ordinary","weapon",{"attack":10},"axe")
+    gear(h,"charged","weapon",{"attack":100},"axe",min_charges=1)
+    h.world.item_charges["charged"]=10
+    sync(h)
+    manager=h.ctrl.equipment_manager
+    assert manager.evaluate()["recommended"]["weapon"]=="charged"
+    h.ctrl.ctx.snap.item_charges=Obs({"charged":10},.01,h.clock.now())
+    assert manager.evaluate()["recommended"]["weapon"]=="ordinary"
+
+
+@pytest.mark.parametrize("failure",["pz","combat","unknown_combat","inventory"])
+def test_loadout_rechecks_state_between_confirmed_slots(failure):
+    from autobot.core.proc import ProcFail
+    h=base()
+    gear(h,"axe","weapon",{"attack":10},"axe")
+    gear(h,"shield","shield",{"defense":10})
+    sync(h)
+    ctx=h.ctrl.ctx
+    operation=apply_loadout(ctx,{"weapon":"axe","shield":"shield"})
+    cmd=next(operation)
+    assert cmd.payload["item"]=="axe"
+    assert cmd.payload["require_safe_zone"] is True
+    cmd.on_result(cmd,Outcome.SENT)
+    h.world.equipment["weapon"]="axe"
+    h.world.inventory.pop("axe")
+    sync(h)
+    cmd.on_result(cmd,Outcome.CONFIRMED)
+    if failure=="pz":ctx.snap.in_protection_zone=Obs(False,1,h.clock.now())
+    elif failure=="combat":ctx.snap.combat_lock=Obs(True,1,h.clock.now())
+    elif failure=="unknown_combat":ctx.snap.combat_lock=Obs.unknown(h.clock.now())
+    else:ctx.snap.supplies=Obs.unknown(h.clock.now())
+    with pytest.raises(ProcFail):
+        next(operation)

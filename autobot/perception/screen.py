@@ -201,6 +201,12 @@ class FileStatePerception:
                       "supplies", "skills", "stamina_min", "target", "combat_lock", "cooldowns", "dead",
                       "equipment", "fight_mode", "skill_progress", "item_charges", "movement_mode"):
             setattr(s, field, o(getattr(data, field)))
+        if data.inventory_complete is False:
+            s.supplies = Obs.unknown(now, self.source, "inventário parcial: quantidades totais desconhecidas")
+        if data.equipment_complete is False:
+            s.equipment = Obs.unknown(now, self.source, "equipamento parcialmente observado")
+        s.extra["inventory_complete"] = data.inventory_complete
+        s.extra["equipment_complete"] = data.equipment_complete
         if data.pos is not None:
             s.position = o(Position.of(data.pos))
         s.capacity = o(data.cap)

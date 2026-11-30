@@ -278,3 +278,97 @@ def test_equipment_and_mode_can_be_read_from_calibrated_templates(setup):
     assert snap.equipment.value=={"weapon":"axe"} and snap.fight_mode.value=="defensive"
     image[:3,:3]=128
     assert not screen.read().equipment.known
+
+
+def test_numeric_reader_rejects_identical_templates_for_different_digits(setup):
+    backend,_,image,_,_,numeric=setup
+    cfg=numeric(10,10)
+    cfg.digits["8"]=cfg.digits["0"]
+    put_number(image,"0",10,10)
+    assert read_number(image,cfg,backend._tpl)[0] is None
+
+
+@pytest.mark.parametrize("ambiguous_empty", [False, True])
+def test_grid_rejects_ambiguous_item_or_empty_template(setup,ambiguous_empty):
+    backend,_,image,_,_,_=setup
+    cfg=backend.calib.container_grids["corpse"]
+    if ambiguous_empty:
+        cfg.item_templates={"item":"empty.png"}
+    else:
+        cfg.item_templates["lookalike"]="gold.png"
+        image[40:48,:8]=backend._tpl("gold.png")
+    assert read_container(image,"corpse:c1",cfg,backend._tpl,lambda *args:True) is None
+
+
+def test_equipment_reader_does_not_guess_between_identical_icons(setup):
+    from autobot.perception.calibration import EquipmentReadCfg
+    backend,_,image,_,_,_=setup
+    c=backend.calib
+    c.ui_anchor=c.trade_buy.anchor
+    c.equipment_complete=True
+    c.equipment_reads={"weapon":EquipmentReadCfg(region=Region(x=0,y=0,w=3,h=3),
+        empty_template="0.png",item_templates={"axe":"anchor.png","sword":"anchor.png"})}
+    assert not ScreenPerception(c,lambda:image,ManualClock(1)).read().equipment.known
+
+
+@pytest.mark.parametrize("name",["corpse:c1","depot:personal"])
+def test_only_corpse_or_depot_cannot_declare_complete_backpack_inventory(setup,name):
+    backend,_,image,_,_,_=setup
+    c=backend.calib
+    c.ui_anchor=c.trade_buy.anchor
+    c.container_grids={name:c.container_grids["corpse"]}
+    c.inventory_complete=True
+    snapshot=ScreenPerception(c,lambda:image,ManualClock(1)).read()
+    assert not snapshot.supplies.known
+    assert snapshot.open_containers.value[0].kind==("corpse" if name.startswith("corpse") else "depot")
+
+
+def test_explicit_container_kind_is_used_for_custom_window_names(setup):
+    backend,_,image,_,_,_=setup
+    c=backend.calib
+    cfg=c.container_grids["corpse"]
+    cfg.kind="corpse"
+    c.container_grids={"janela_customizada":cfg}
+    c.ui_anchor=c.trade_buy.anchor
+    c.inventory_complete=True
+    snapshot=ScreenPerception(c,lambda:image,ManualClock(1)).read()
+    assert not snapshot.supplies.known
+    assert snapshot.open_containers.value[0].kind=="corpse"
+
+
+def test_unreadable_corpse_does_not_invalidate_complete_backpack(setup):
+    backend,_,image,_,_,_=setup
+    c=backend.calib
+    c.container_grids={"backpack":c.container_grids["backpack"],"corpse:c1":c.container_grids["corpse"]}
+    c.ui_anchor=c.trade_buy.anchor
+    c.inventory_complete=True
+    image[40:48,:8]=180
+    snapshot=ScreenPerception(c,lambda:image,ManualClock(1)).read()
+    assert snapshot.supplies.value=={}
+    assert [v.ref for v in snapshot.open_containers.value]==["backpack"]
+
+
+@pytest.mark.parametrize("field,value,reason",[
+    ("in_protection_zone",False,"zona segura"),
+    ("combat_lock",True,"trava de combate"),
+])
+def test_equipment_backend_rechecks_current_swap_conditions_before_drag(setup,field,value,reason):
+    backend,s,_,_,mouse,_=setup
+    s.in_protection_zone=Obs(True,1,1)
+    s.combat_lock=Obs(False,1,1)
+    setattr(s,field,Obs(value,1,1))
+    cmd=Command(Kind.EQUIP_ITEM,Priority.TRADE,"equipamentos","test",
+        payload={"slot":"weapon","item":"axe","previous":None,"require_safe_zone":True})
+    with pytest.raises(ValueError,match=reason):
+        backend.send(cmd,s)
+    assert mouse.drags==[]
+
+
+def test_duplicate_container_reference_is_rejected_by_backend(setup):
+    backend,s,_,_,mouse,_=setup
+    s.open_containers=Obs([s.open_containers.value[0],s.open_containers.value[0]],1,1)
+    cmd=Command(Kind.MOVE_ITEM,Priority.LOOT,"test","test",
+        payload={"item":"gold","count":1,"src":"corpse:c1","dst":"backpack"})
+    with pytest.raises(ValueError,match="duplicado"):
+        backend.send(cmd,s)
+    assert mouse.drags==[]
