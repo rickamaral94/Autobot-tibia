@@ -182,6 +182,8 @@ class Combat:
         # área: conta monstros e garante que nenhum jogador será atingido
         radius = rule.area_radius
         safety = rule.player_safety_radius or (radius + 1)
+        if ctx.snap.extra.get("players_detectable") is False:
+            return "a percepção atual não distingue jogadores: ataque em área bloqueado"
         if risk.unknown_players_pos:
             return "jogador com posição desconhecida na tela"
         for p in risk.players:
