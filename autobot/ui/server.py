@@ -118,7 +118,8 @@ class PanelServer:
             from ..app import environment_report
             rep = environment_report()
             rep["cliente_configurado"] = app.bundle.server.client.model_dump()
-            rep["automacao_permitida"] = app.bundle.server.automation_allowed
+            rep["automation_allowed_informativo"] = app.bundle.server.automation_allowed
+            rep["exige_autorizacao_no_perfil"] = False
             h._send(200, rep)
         else:
             h._send(404, {"erro": "não encontrado"})

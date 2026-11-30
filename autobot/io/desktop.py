@@ -13,7 +13,7 @@ import subprocess
 import time
 from typing import Callable, Optional
 
-from ..core.commands import Command, InputBackend, Kind
+from ..core.commands import Command, InputBackend, InputCancelled, InputFocusLost, Kind
 from ..core.types import Snapshot
 
 
@@ -56,11 +56,11 @@ class FocusGuard:
         self._v = False
         self.last_title: Optional[str] = None
 
-    def focused(self) -> bool:
+    def focused(self, *, fresh: bool = False) -> bool:
         if self.rx is None:
             return False          # sem título configurado: nunca envia
         now = time.monotonic()
-        if now - self._t > self.cache_s:
+        if fresh or now - self._t > self.cache_s:
             self.last_title = self.title_fn()
             self._v = bool(self.last_title) and bool(self.rx.search(self.last_title))
             self._t = now
@@ -85,11 +85,9 @@ def parse_combo(combo: str):
 class DesktopInput(InputBackend):
     name = "teclado_mouse"
 
-    def __init__(self, calib, focus: FocusGuard, automation_allowed: bool,
+    def __init__(self, calib, focus: FocusGuard, automation_allowed: bool = False,
                  controller_factory=None):
-        if not automation_allowed:
-            raise PermissionError("perfil do servidor não declara automation_allowed: true; "
-                                  "backend real recusado")
+        # Legacy metadata only; client selection is controlled by calibration/focus.
         self.calib = calib
         self.focus = focus
         self._kb = None
@@ -117,7 +115,21 @@ class DesktopInput(InputBackend):
         return False   # MOVE_ITEM, TRADE_*, LOGOUT, CLOSE_WINDOW: pendentes de validação
 
     def is_target_focused(self) -> bool:
-        return self.focus.focused()
+        return self.focus.focused(fresh=True)
+
+    def _check_input(self) -> None:
+        cancel = getattr(self, "_cancel_event", None)
+        if cancel is not None and cancel.is_set():
+            raise InputCancelled("entrada cancelada")
+        if not self.focus.focused(fresh=True):
+            raise InputFocusLost("janela do cliente perdeu o foco")
+
+    def _wait(self, seconds: float) -> None:
+        cancel = getattr(self, "_cancel_event", None)
+        if cancel is None:
+            time.sleep(seconds)
+        elif cancel.wait(seconds):
+            raise InputCancelled("entrada cancelada")
 
     # --- primitivas ---------------------------------------------------
     def _key_obj(self, name: str):
@@ -135,21 +147,27 @@ class DesktopInput(InputBackend):
         mods, key = parse_combo(combo)
         hold = self.calib.input.key_hold_s
         mobjs = [self._key_obj(m) for m in mods]
-        for m in mobjs:
-            self._kb.press(m)
         k = self._key_obj(key)
-        self._kb.press(k)
-        time.sleep(hold)
-        self._kb.release(k)
-        for m in reversed(mobjs):
-            self._kb.release(m)
+        held = []
+        try:
+            for obj in [*mobjs, k]:
+                self._check_input()
+                self._kb.press(obj)
+                held.append(obj)
+            self._wait(hold)
+        finally:
+            # Releases must run even after cancellation/focus loss, to avoid stuck keys.
+            for obj in reversed(held):
+                self._kb.release(obj)
 
     def click(self, x: int, y: int, button: str = "left") -> None:
         self._ensure()
         off = self.calib.capture_region
         ox, oy = (off.x, off.y) if off else (0, 0)
+        self._check_input()
         self._mouse.position = (ox + x, oy + y)
-        time.sleep(0.02)
+        self._wait(0.02)
+        self._check_input()
         if self._factory:
             self._mouse.click(button)
             return
@@ -158,8 +176,7 @@ class DesktopInput(InputBackend):
 
     # --- comandos -----------------------------------------------------
     def send(self, cmd: Command, snapshot: Snapshot) -> None:
-        if not self.focus.focused():        # checagem dupla imediatamente antes de enviar
-            raise RuntimeError("janela do cliente perdeu o foco")
+        self._check_input()
         p = cmd.payload
         c = self.calib
         if cmd.kind == Kind.PRESS_KEY:
@@ -168,7 +185,9 @@ class DesktopInput(InputBackend):
             self._ensure()
             if c.input.say_open_key:
                 self.press(c.input.say_open_key)
-            self._kb.type(p["text"])
+            for char in p["text"]:
+                self._check_input()
+                self._kb.type(char)
             self.press(c.input.say_send_key)
         elif cmd.kind == Kind.STEP:
             key = c.input.step_keys.get(f"{p['dx']},{p['dy']}")
@@ -177,10 +196,15 @@ class DesktopInput(InputBackend):
             self.press(key)
         elif cmd.kind == Kind.ATTACK:
             ref = str(p["ref"])
-            if not ref.startswith("bl:"):
-                raise ValueError("alvo sem linha da battle list")
-            row = int(ref.split(":")[1])
+            creature = next((cr for cr in (snapshot.creatures.value or []) if cr.ref == ref), None)
+            row = creature.battle_row if creature is not None else None
+            if row is None and ref.startswith("bl:"):
+                row = int(ref.split(":")[1])
+            if row is None:
+                raise ValueError("alvo sem battle_row; associe o ID do JSON à linha visível")
             bl = c.battle_list
+            if bl is None or not 0 <= row < bl.max_rows:
+                raise ValueError("linha do alvo fora da battle list calibrada")
             self.click(bl.region.x + (bl.bar_x0 + bl.bar_x1) // 2,
                        bl.region.y + row * bl.row_height + bl.row_height // 2)
         elif cmd.kind in (Kind.WALK_TO, Kind.USE_AT):
@@ -188,6 +212,8 @@ class DesktopInput(InputBackend):
             if me is None:
                 raise ValueError("posição desconhecida: clique relativo impossível")
             dest = p["pos"]
+            if dest.z != me.z:
+                raise ValueError("clique relativo em outro andar recusado")
             dx, dy = dest.x - me.x, dest.y - me.y
             if cmd.kind == Kind.WALK_TO:
                 mm = c.minimap
@@ -203,6 +229,9 @@ class DesktopInput(InputBackend):
                 tw, th = gv.region.w / gv.tiles_x, gv.region.h / gv.tiles_y
                 x = gv.region.x + (gv.tiles_x // 2 + dx + 0.5) * tw
                 y = gv.region.y + (gv.tiles_y // 2 + dy + 0.5) * th
+                if not (gv.region.x <= x < gv.region.x + gv.region.w
+                        and gv.region.y <= y < gv.region.y + gv.region.h):
+                    raise ValueError("destino fora da tela de jogo")
                 self.click(int(x), int(y), button="right")
         else:
             raise ValueError(f"comando {cmd.kind} não suportado")

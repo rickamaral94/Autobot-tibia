@@ -159,10 +159,9 @@ def test_parse_combo():
     assert parse_combo("Ctrl+Shift+F3") == (["ctrl", "shift"], "f3")
 
 
-def test_desktop_input_requires_permission_and_focus(tmp_path):
+def test_desktop_input_accepts_any_server_profile_but_requires_focus(tmp_path):
     c = calib(tmp_path, base_img())
-    with pytest.raises(PermissionError):
-        DesktopInput(c, FocusGuard("Cliente"), automation_allowed=False)
+    assert DesktopInput(c, FocusGuard("Cliente"), automation_allowed=False)
     title = {"v": "Outro App"}
     focus = FocusGuard("^Cliente", title_fn=lambda: title["v"], cache_s=0)
     kb, mouse = FakeKb(), FakeMouse()

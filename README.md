@@ -16,9 +16,11 @@ decisão e execução separadas, simulador para testes sem conta, e painel local
   captura. A entrada real usa eventos comuns de teclado e mouse do sistema.
 - O robô não faz login e não manipula credenciais: não pede senha, e os campos sensíveis são
   mascarados nos registros.
-- O modo real **recusa iniciar** se o perfil do servidor não declarar `automation_allowed: true`.
-  Ele começa sempre em **modo observação** e só envia comandos quando a janela ativa corresponde
-  ao título configurado.
+- O modo real aceita perfis de qualquer cliente, sem lista de clientes/servidores autorizados.
+  `automation_allowed` é apenas um campo legado informativo e não bloqueia a execução.
+  Ele começa em **modo observação** e exige calibração e foco na janela configurada.
+  Isso não garante compatibilidade universal: layout, hotkeys e fontes de estado precisam ser
+  configurados para cada cliente. Veja [o guia de teste](docs/TESTE-CLIENTE.md).
 - Preços, cooldowns, magias, pesos e diálogos vêm dos perfis. Um campo sem valor confirmado fica
   `null`, e o módulo que depende dele se recusa a agir.
 
@@ -43,7 +45,7 @@ python -m autobot ambiente                 # SO, Python, dependências disponív
 python -m autobot validar                  # valida perfil, servidor e rotas (perfil do simulador)
 python -m autobot simular --minutos 30     # sessão simulada sem interface + resumo e métricas
 python -m autobot painel                   # painel em http://127.0.0.1:8765 (simulador)
-python -m pytest                           # 55 testes
+python -m pytest                           # testes de lógica, painel e regressões
 ```
 
 Opções do painel: `--velocidade 4` (acelera o simulador), `--perfil caminho.yaml`,
@@ -60,7 +62,8 @@ Opções do painel: `--velocidade 4` (acelera o simulador), `--perfil caminho.ya
 | Registro | Histórico de observações, decisões, comandos e resultados, com filtro |
 
 A tecla global de emergência (padrão `F12`, configurável em `safety.emergency_hotkey`) é
-registrada no modo real via `pynput`. Ela desativa o envio de comandos na hora e encerra a sessão.
+registrada no modo real via `pynput`. Ela cancela a sequência de entrada, libera teclas
+pressionadas e encerra a sessão. Entradas já entregues ao sistema operacional não são desfeitas.
 
 ## Estrutura
 

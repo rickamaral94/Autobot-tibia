@@ -4,6 +4,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
+from threading import Event
 from typing import Callable, Optional
 
 from .types import Snapshot
@@ -94,6 +95,10 @@ class InputBackend:
 
     name = "abstract"
 
+    def set_cancel_event(self, event: Event) -> None:
+        """Cancellation shared with the arbiter; physical backends check between inputs."""
+        self._cancel_event = event
+
     def supports(self, kind: Kind) -> bool:
         raise NotImplementedError
 
@@ -102,5 +107,13 @@ class InputBackend:
 
     def send(self, cmd: Command, snapshot: Snapshot) -> None:
         raise NotImplementedError
+
+
+class InputCancelled(RuntimeError):
+    """A stop request cancelled an input sequence."""
+
+
+class InputFocusLost(RuntimeError):
+    """The configured client no longer owns keyboard/mouse focus."""
 
 

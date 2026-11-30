@@ -62,7 +62,7 @@ class OfflineTraining(_M):
 
 class ServerProfile(_M):
     name: str
-    automation_allowed: bool = False      # backend real só roda se True
+    automation_allowed: bool = False      # legacy metadata; does not gate desktop execution
     client: ClientInfo = Field(default_factory=ClientInfo)
     cooldown_groups: dict[str, float] = Field(default_factory=dict)
     default_cooldown: float = 1.0

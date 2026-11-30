@@ -62,8 +62,13 @@ class BotRuntime:
 
     def shutdown(self) -> None:
         self._stop.set()
+        self.ctrl.arbiter.disable("runtime encerrado")
         if self._thread:
             self._thread.join(timeout=2)
+            if self._thread.is_alive():
+                raise RuntimeError("laço anterior ainda ativo; reinicialização cancelada")
+        if self._wd_thread:
+            self._wd_thread.join(timeout=1)
 
     def _loop(self) -> None:
         while not self._stop.is_set():

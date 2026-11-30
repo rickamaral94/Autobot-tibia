@@ -2,7 +2,7 @@
 # Tudo que depende da versão/servidor está vazio (null) de propósito: confirme no seu
 # cliente e preencha. Campos null fazem o módulo correspondente se recusar a agir.
 name: meu_servidor_de_teste
-automation_allowed: false        # mude para true SOMENTE se as regras do servidor permitirem automação
+automation_allowed: false        # campo informativo legado; não bloqueia execução
 client:
   os: null                       # ex.: Windows 11 / Ubuntu 24.04 (preencher)
   client: null                   # ex.: oficial / otclient / outro (preencher)

@@ -117,11 +117,12 @@ class Creature:
     hp_pct: Optional[float]
     pos: Optional[Position]
     attacking_me: Optional[bool] = None
+    battle_row: Optional[int] = None   # explicit mapping for desktop input (zero based)
 
     def to_dict(self) -> dict:
         return {"ref": self.ref, "name": self.name, "is_player": self.is_player,
                 "hp_pct": self.hp_pct, "pos": self.pos.to_dict() if self.pos else None,
-                "attacking_me": self.attacking_me}
+                "attacking_me": self.attacking_me, "battle_row": self.battle_row}
 
 
 @dataclass(frozen=True)

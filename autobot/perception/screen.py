@@ -13,23 +13,30 @@ absoluta, capacidade, inventário, dinheiro, cooldowns, janelas de NPC.
 """
 from __future__ import annotations
 
-import json
+import hashlib
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
 
 import numpy as np
 
-from ..core.types import (Clock, Connection, Creature, NpcWindow, Obs, Position, Snapshot)
+from ..core.types import (Clock, Connection, ContainerView, Corpse, Creature, NpcWindow,
+                          Obs, Position, Snapshot)
 from .calibration import Calibration, battle_rows, game_view_bars, load_png, match_template, read_bar
+from .state import StateFrame
 
 
 def mss_capture(region=None) -> Callable[[], np.ndarray]:
     """Captura de tela via mss (sem hooks no processo do jogo)."""
     import mss  # dependência opcional
-    sct = mss.mss()
+    # mss 9 uses thread-local native handles. Create it in the capturing thread.
+    local = threading.local()
 
     def grab() -> np.ndarray:
+        if not hasattr(local, "sct"):
+            local.sct = mss.mss()
+        sct = local.sct
         if region is not None:
             mon = {"left": region.x, "top": region.y, "width": region.w, "height": region.h}
         else:
@@ -52,6 +59,8 @@ class ScreenPerception:
         self._tpl_cache: dict = {}
         self.last_image: Optional[np.ndarray] = None
         self.last_ms = 0.0
+        self._live_digest = None
+        self._live_changed_at = None
 
     def _tpl(self, file: str) -> Optional[np.ndarray]:
         if file not in self._tpl_cache:
@@ -77,6 +86,18 @@ class ScreenPerception:
             s.ui_ok = Obs(False, 1.0, now, src, f"resolução {img.shape[1]}x{img.shape[0]} != "
                           f"calibrada {res[0]}x{res[1]}")
             return s
+        if c.liveness_region is not None:
+            # Only a user-calibrated animated region is suitable for this test.
+            # A stationary game scene alone is NOT proof of a stalled capture.
+            if not c.liveness_region.inside(img.shape):
+                s.ui_ok = Obs(False, 1.0, now, src, "região de atividade fora da captura")
+                return s
+            digest = hashlib.blake2b(c.liveness_region.crop(img).tobytes(), digest_size=16).digest()
+            if digest != self._live_digest or self._live_changed_at is None:
+                self._live_digest, self._live_changed_at = digest, now
+            elif now - self._live_changed_at >= c.liveness_timeout_s:
+                s.ui_ok = Obs(False, 1.0, now, src, "região animada sem atualização; captura suspeita")
+                return s
         # interface reconhecida?
         anchor = self._template_score(img, c.ui_anchor)
         if anchor is None:
@@ -127,12 +148,13 @@ class ScreenPerception:
             tpls = {n: self._tpl(f) for n, f in c.battle_list.name_templates.items()}
             tpls = {n: t for n, t in tpls.items() if t is not None}
             for row, hp, name, _conf in battle_rows(img, c.battle_list, tpls):
-                creatures.append(Creature(f"bl:{row}", name, False, hp, None))
+                creatures.append(Creature(f"bl:{row}", name, False, hp, None, battle_row=row))
         if c.game_view is not None:
             s.extra["creature_tiles"] = game_view_bars(img, c.game_view)
         if c.battle_list is not None:
             s.creatures = Obs(creatures, 0.8, now, src, "battle list")
-        s.extra["players_detectable"] = c.players_detectable
+        # This reader does not classify players, regardless of profile declarations.
+        s.extra["players_detectable"] = False
         s.npc_window = Obs.unknown(now, src)
         s.messages = Obs([], 0.5, now, src, "mensagens não lidas da tela")
         return s
@@ -156,53 +178,60 @@ class FileStatePerception:
         self.clock = clock
         self.max_age = max_age_s
         self.conf = confidence
+        self._last_messages_ts = None
 
     def read(self) -> Snapshot:
         now = self.clock.now()
         s = Snapshot.empty(now, self.source)
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            age = time.time() - float(data.get("wall_ts", 0))
+            data = StateFrame.model_validate_json(self.path.read_text(encoding="utf-8"))
+            age = time.time() - data.wall_ts
         except Exception as exc:
             s.ui_ok = Obs.unknown(now, self.source, f"arquivo de estado ilegível: {exc}")
             return s
-        if age > self.max_age:
+        if age > self.max_age or age < -0.25:
+            s.ui_ok = Obs.unknown(now, self.source, "estado desatualizado ou horário no futuro")
             return s
-        o = lambda v: Obs(v, self.conf, now, self.source) if v is not None else Obs.unknown(now)  # noqa: E731
-        s.hp, s.hp_max = o(data.get("hp")), o(data.get("hp_max"))
-        s.mana, s.mana_max = o(data.get("mana")), o(data.get("mana_max"))
-        if data.get("pos"):
-            s.position = o(Position.of(data["pos"]))
-        s.capacity = o(data.get("cap"))
-        s.level, s.experience = o(data.get("level")), o(data.get("experience"))
-        s.money = o(data.get("money"))
-        s.supplies = o(data.get("supplies"))
-        s.skills = o(data.get("skills"))
-        s.stamina_min = o(data.get("stamina_min"))
-        s.target = o(data.get("target"))
-        if "conditions" in data:
-            s.conditions = o(frozenset(data["conditions"]))
-        s.in_protection_zone = o(data.get("pz"))
-        s.combat_lock = o(data.get("combat_lock"))
-        if "online" in data:
-            s.connection = o(Connection.ONLINE if data["online"] else Connection.OFFLINE)
-        s.dead = o(data.get("dead"))
-        if "creatures" in data:
-            s.creatures = o([Creature(str(c.get("id")), c.get("name"), bool(c.get("is_player")),
-                                      c.get("hp_pct"), Position.of(c["pos"]) if c.get("pos") else None)
-                             for c in data["creatures"]])
-        if "npc_window" in data:
-            s.npc_window = o(NpcWindow(data["npc_window"] or "none"))
-        s.messages = o(data.get("messages", []))
-        s.ui_ok = o(True)
-        s.extra["players_detectable"] = bool(data.get("players_detectable", "creatures" in data))
+        observed_at = now - max(0.0, age)
+        o = lambda v: Obs(v, self.conf, observed_at, self.source) if v is not None else Obs.unknown(now)  # noqa: E731
+        for field in ("hp", "hp_max", "mana", "mana_max", "money", "bank", "level", "experience",
+                      "supplies", "skills", "stamina_min", "target", "combat_lock", "cooldowns", "dead"):
+            setattr(s, field, o(getattr(data, field)))
+        if data.pos is not None:
+            s.position = o(Position.of(data.pos))
+        s.capacity = o(data.cap)
+        if data.conditions is not None:
+            s.conditions = o(frozenset(data.conditions))
+        s.in_protection_zone = o(data.pz)
+        if data.online is not None:
+            s.connection = o(Connection.ONLINE if data.online else Connection.OFFLINE)
+        if data.creatures is not None:
+            s.creatures = o([Creature(str(c.id), c.name, c.is_player, c.hp_pct,
+                                      Position.of(c.pos) if c.pos is not None else None,
+                                      c.attacking_me, c.battle_row) for c in data.creatures])
+        if data.corpses is not None:
+            s.corpses = o([Corpse(c.ref, Position.of(c.pos), observed_at) for c in data.corpses])
+        if data.open_containers is not None:
+            s.open_containers = o([ContainerView(c.ref, c.kind, tuple(c.items), c.capacity_slots)
+                                   for c in data.open_containers])
+        if data.npc_window is not None:
+            w = data.npc_window
+            s.npc_window = o(NpcWindow(w) if isinstance(w, str)
+                             else NpcWindow(w.kind, w.npc, tuple(w.offers)))
+        if data.messages is not None:
+            fresh_messages = data.wall_ts != self._last_messages_ts
+            s.messages = o(data.messages if fresh_messages else [])
+            self._last_messages_ts = data.wall_ts
+        s.ui_ok = o(data.ui_ok if data.ui_ok is not None else True)
+        s.extra["players_detectable"] = data.players_detectable and data.creatures is not None
         return s
 
 
 class CompositePerception:
-    def __init__(self, sources: list, clock: Clock):
+    def __init__(self, sources: list, clock: Clock, max_age_s: float = 1.5):
         self.sources = sources
         self.clock = clock
+        self.max_age = max_age_s
 
     def read(self) -> Snapshot:
         now = self.clock.now()
@@ -212,8 +241,11 @@ class CompositePerception:
             best = None
             for sn in snaps:
                 o = sn.get(f)
-                if o.known and (best is None or o.confidence > best.confidence):
+                if o.usable(now, min_conf=0.0, max_age=self.max_age) and (best is None or
+                        (o.confidence, o.ts) > (best.confidence, best.ts)):
                     best = o
+                    if f == "creatures":
+                        out.extra["players_detectable"] = sn.extra.get("players_detectable", False)
             if best is not None:
                 setattr(out, f, best)
         for sn in snaps:
@@ -221,6 +253,13 @@ class CompositePerception:
                 out.extra.setdefault(k, v)
         # ui_ok: falso em qualquer fonte confiável prevalece (segurança)
         for sn in snaps:
-            if sn.ui_ok.known and sn.ui_ok.value is False:
+            if sn.ui_ok.usable(now, min_conf=0.7, max_age=self.max_age) and sn.ui_ok.value is False:
                 out.ui_ok = sn.ui_ok
+            # Explicit death/disconnection must not be hidden by a second source's
+            # slightly higher confidence in the still-visible game interface.
+            if sn.dead.usable(now, min_conf=0.7, max_age=self.max_age) and sn.dead.value is True:
+                out.dead = sn.dead
+            if sn.connection.usable(now, min_conf=0.7, max_age=self.max_age) and \
+                    sn.connection.value == Connection.OFFLINE:
+                out.connection = sn.connection
         return out

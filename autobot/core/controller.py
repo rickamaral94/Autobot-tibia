@@ -7,6 +7,8 @@ Ciclo de cada tick:
 from __future__ import annotations
 
 from enum import Enum
+from functools import wraps
+import threading
 from typing import Optional
 
 from ..config.loader import Bundle
@@ -44,9 +46,18 @@ class State(str, Enum):
 TOWN_TASKS = {State.VENDER: "vender", State.DEPOSITAR: "depositar", State.REABASTECER: "reabastecer"}
 
 
+def serialized(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._control_lock:
+            return method(self, *args, **kwargs)
+    return wrapped
+
+
 class Controller:
     def __init__(self, bundle: Bundle, perception, backend: InputBackend, clock: Clock,
                  log: Optional[EventLog] = None, observe: bool = False):
+        self._control_lock = threading.RLock()
         self.bundle = bundle
         self.perception = perception
         self.clock = clock
@@ -91,32 +102,39 @@ class Controller:
     def observe(self) -> bool:
         return self.arbiter.observe
 
+    @serialized
     def set_observe(self, on: bool) -> None:
         self.arbiter.observe = on
         self.log.emit(self.clock.now(), "controle", f"Modo observação {'ativado' if on else 'desativado'}")
 
+    @serialized
     def start(self) -> None:
         self.started = True
         self.ctx.session_start = self.clock.now()
         self.arbiter.enable()
         self._go(State.PREPARAR, "início solicitado pelo usuário")
 
+    @serialized
     def pause(self, reason: str = "pausado pelo usuário") -> None:
         self._pause("usuario", reason)
 
+    @serialized
     def resume(self) -> None:
         if self.state == State.PAUSADO:
             self.arbiter.enable()
             self._go(State.PREPARAR, "retomado pelo usuário")
 
+    @serialized
     def stop(self, reason: str = "parado pelo usuário") -> None:
+        self.arbiter.disable(reason)
         self._go(State.ENCERRADO, reason)
 
     def emergency_stop(self, reason: str = "tecla de emergência") -> None:
         """Parada imediata: nenhuma ação é enviada depois disto."""
         self.arbiter.disable(reason)
-        self._close_proc()
-        self._go(State.ENCERRADO, reason)
+        # Cancel inputs first; serialize generator/state changes with the active tick.
+        with self._control_lock:
+            self._go(State.ENCERRADO, reason)
 
     # -------------------------------------------------------------- helpers
     def _go(self, new: State, reason: str) -> None:
@@ -135,6 +153,7 @@ class Controller:
         self.reason = reason
 
     def _pause(self, kind: str, reason: str) -> None:
+        self.arbiter.discard_proposals()
         if self.state != State.PAUSADO:
             self.resume_state = State.PREPARAR
         self.pause_kind = kind
@@ -219,6 +238,7 @@ class Controller:
         return None
 
     # ------------------------------------------------------------- tick
+    @serialized
     def tick(self) -> None:
         now = self.clock.now()
         self.ticks += 1
@@ -247,6 +267,8 @@ class Controller:
         handler = getattr(self, f"_h_{self.state.value.lower()}")
         handler()
         self._check_state_timeout()
+        if self.state in (State.PAUSADO, State.ENCERRADO):
+            self.arbiter.discard_proposals()
         results = self.arbiter.step(snap)
         sent = [c.describe() for c, o in results if o.value in ("enviado", "observacao")]
         if sent:

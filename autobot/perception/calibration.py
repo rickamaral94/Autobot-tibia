@@ -20,10 +20,10 @@ class _M(BaseModel):
 
 
 class Region(_M):
-    x: int
-    y: int
-    w: int
-    h: int
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    w: int = Field(gt=0)
+    h: int = Field(gt=0)
 
     def crop(self, img: np.ndarray) -> np.ndarray:
         return img[self.y:self.y + self.h, self.x:self.x + self.w]
@@ -95,6 +95,8 @@ class Calibration(_M):
     hp_bar: Optional[BarCfg] = None
     mana_bar: Optional[BarCfg] = None
     ui_anchor: Optional[TemplateCfg] = None      # elemento estável da interface
+    liveness_region: Optional[Region] = None     # animated region; never a static bar
+    liveness_timeout_s: float = Field(default=10.0, gt=0)
     login_screen: Optional[TemplateCfg] = None
     death_dialog: Optional[TemplateCfg] = None
     condition_icons: dict[str, TemplateCfg] = Field(default_factory=dict)

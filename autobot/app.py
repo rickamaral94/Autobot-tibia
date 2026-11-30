@@ -60,6 +60,9 @@ class BotApp:
     def build(self) -> None:
         if self.runtime:
             self.runtime.shutdown()
+        if self.hotkey is not None:
+            self.hotkey.stop()
+            self.hotkey = None
         bundle = load_bundle(self.profile_path)
         self.log_dir.mkdir(parents=True, exist_ok=True)
         log = EventLog(self.log_dir / f"sessao_{bundle.profile.name.replace(' ', '_')}.jsonl")
@@ -87,9 +90,6 @@ class BotApp:
         from .io.desktop import DesktopInput, FocusGuard, install_emergency_hotkey
         from .perception.calibration import Calibration
         from .perception.screen import CompositePerception, FileStatePerception, ScreenPerception, mss_capture
-        if not bundle.server.automation_allowed:
-            raise PermissionError("O perfil do servidor não declara automation_allowed: true. Use o "
-                                  "simulador ou um servidor de teste que permita automação.")
         if not self.calibration_path:
             raise ValueError("modo real exige --calibracao")
         clock = Clock()
@@ -100,7 +100,7 @@ class BotApp:
             sources.append(FileStatePerception(self.state_file, clock))
         perception = sources[0] if len(sources) == 1 else CompositePerception(sources, clock)
         focus = FocusGuard(bundle.profile.safety.client_window_title)
-        backend = DesktopInput(calib, focus, bundle.server.automation_allowed)
+        backend = DesktopInput(calib, focus)
         # modo real SEMPRE inicia em observação; o usuário desliga conscientemente no painel
         ctrl = Controller(bundle, perception, backend, clock, log, observe=True)
         self.hotkey = install_emergency_hotkey(bundle.profile.safety.emergency_hotkey,

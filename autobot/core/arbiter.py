@@ -11,9 +11,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import threading
 from typing import Optional
 
-from .commands import Command, InputBackend, Outcome
+from .commands import Command, InputBackend, InputCancelled, InputFocusLost, Outcome
 from .eventlog import EventLog
 from .types import Clock, Snapshot
 
@@ -53,6 +54,9 @@ class Arbiter:
         self.last_results: list = []
         self.sent_count = 0
         self._obs_seen: dict = {}
+        self._send_lock = threading.RLock()
+        self._cancel = threading.Event()
+        self.backend.set_cancel_event(self._cancel)
 
     # ------------------------------------------------------------------
     @property
@@ -60,13 +64,21 @@ class Arbiter:
         return self._disabled_reason is None
 
     def disable(self, reason: str) -> None:
+        # Signal before taking the send lock: multi-input commands can abort mid-sequence.
+        self._cancel.set()
         if self._disabled_reason is None:
             self.log.alert(self.clock.now(), f"Execução desativada: {reason}", level="critico")
         self._disabled_reason = reason
-        self._proposals.clear()
+        with self._send_lock:
+            self._proposals.clear()
 
     def enable(self) -> None:
-        self._disabled_reason = None
+        with self._send_lock:
+            self._disabled_reason = None
+            self._cancel.clear()
+
+    def discard_proposals(self) -> None:
+        self._proposals.clear()
 
     @property
     def disabled_reason(self) -> Optional[str]:
@@ -121,16 +133,20 @@ class Arbiter:
                 self.log.emit(now, "resultado", f"Confirmado: {p.cmd.describe()}", level="debug")
                 self._finish(p.cmd, Outcome.CONFIRMED)
             else:
-                n = self._failures.get(key, 0) + 1
-                self._failures[key] = n
-                self.log.emit(now, "resultado", f"NÃO confirmado ({n}/{self.max_failures}): "
-                              f"{p.cmd.describe()}", level="aviso")
-                if n >= self.max_failures:
-                    self._blocked_until[key] = now + self.block_seconds
-                    self._failures[key] = 0
-                    self.log.alert(now, f"Limite de tentativas atingido; bloqueado por "
-                                   f"{self.block_seconds:.0f}s: {p.cmd.describe()}")
+                self._record_failure(p.cmd)
                 self._finish(p.cmd, Outcome.FAILED)
+
+    def _record_failure(self, cmd: Command) -> None:
+        key, now = cmd.dedup_key(), self.clock.now()
+        n = self._failures.get(key, 0) + 1
+        self._failures[key] = n
+        self.log.emit(now, "resultado", f"NÃO confirmado ({n}/{self.max_failures}): "
+                      f"{cmd.describe()}", level="aviso")
+        if n >= self.max_failures:
+            self._blocked_until[key] = now + self.block_seconds
+            self._failures[key] = 0
+            self.log.alert(now, f"Limite de tentativas atingido; bloqueado por "
+                           f"{self.block_seconds:.0f}s: {cmd.describe()}")
 
     def step(self, snap: Snapshot) -> list:
         """Resolve verificações pendentes e executa as propostas do tick."""
@@ -145,7 +161,7 @@ class Arbiter:
         for cmd in props:
             key = cmd.dedup_key()
             outcome = None
-            if not self.enabled:
+            if not self.enabled or self._cancel.is_set():
                 outcome = Outcome.BLOCKED_DISABLED
             elif executed >= self.max_actions_per_tick:
                 outcome = Outcome.PREEMPTED
@@ -173,9 +189,21 @@ class Arbiter:
                                   level="aviso", cmd=cmd.describe())
                 else:
                     try:
-                        self.backend.send(cmd, snap)
+                        # Focus queries may block. Recheck cancellation AFTER them, under
+                        # the same lock used by disable() to drain an in-flight send.
+                        with self._send_lock:
+                            if self._cancel.is_set() or not self.enabled:
+                                raise InputCancelled("execução interrompida")
+                            self.backend.send(cmd, snap)
+                    except InputCancelled:
+                        outcome = Outcome.BLOCKED_DISABLED
+                    except InputFocusLost:
+                        outcome = Outcome.BLOCKED_FOCUS
                     except Exception as exc:
                         outcome = Outcome.ERROR
+                        self._last_sent = now
+                        executed += 1
+                        self._record_failure(cmd)
                         self.log.alert(now, f"Erro ao enviar {cmd.describe()}: {exc}")
                     else:
                         outcome = Outcome.SENT
@@ -190,6 +218,8 @@ class Arbiter:
                             self._group_ready[cmd.cooldown_group] = now + cd + self.cooldown_margin
                         if cmd.verify is not None:
                             self._pending[key] = _Pending(cmd, snap, now + cmd.verify_timeout)
+                        else:
+                            self._failures[key] = 0
                         self.log.emit(now, "comando", cmd.describe(), cmd=cmd.to_dict())
             self._finish(cmd, outcome)
         return list(self.last_results)

@@ -1,0 +1,76 @@
+"""Validated, versioned state contract for external client adapters."""
+from __future__ import annotations
+
+from typing import Annotated, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+
+Count = Annotated[int, Field(ge=0)]
+Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+Tile = tuple[int, int, int]
+
+
+class Record(BaseModel):
+    # Allow adapter-specific metadata without letting invalid core values through.
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+
+class CreatureState(Record):
+    id: str | int
+    name: Optional[str] = None
+    is_player: StrictBool = False
+    hp_pct: Optional[Annotated[float, Field(ge=0, le=100)]] = None
+    pos: Optional[Tile] = None
+    attacking_me: Optional[StrictBool] = None
+    battle_row: Optional[Count] = None
+
+
+class CorpseState(Record):
+    ref: str
+    pos: Tile
+    created: float = 0.0   # age is tracked locally when the corpse first appears
+
+
+class ContainerState(Record):
+    ref: str
+    kind: Literal["backpack", "corpse", "depot"]
+    items: list[tuple[str, Count]] = Field(default_factory=list)
+    capacity_slots: Optional[Count] = None
+
+
+class NpcState(Record):
+    kind: Literal["none", "dialogue", "trade", "depot"] = "none"
+    npc: Optional[str] = None
+    offers: list[tuple[str, Optional[Count], Optional[Count]]] = Field(default_factory=list)
+
+
+class StateFrame(Record):
+    schema_version: Literal[1] = 1
+    wall_ts: float
+    hp: Optional[Count] = None
+    hp_max: Optional[Annotated[int, Field(gt=0)]] = None
+    mana: Optional[Count] = None
+    mana_max: Optional[Annotated[int, Field(gt=0)]] = None
+    pos: Optional[Tile] = None
+    cap: Optional[Amount] = None
+    money: Optional[Count] = None
+    bank: Optional[Count] = None
+    level: Optional[Count] = None
+    experience: Optional[Count] = None
+    supplies: Optional[dict[str, Count]] = None
+    skills: Optional[dict[str, Count]] = None
+    stamina_min: Optional[Count] = None
+    target: Optional[str] = None
+    conditions: Optional[list[str]] = None
+    pz: Optional[StrictBool] = None
+    combat_lock: Optional[StrictBool] = None
+    cooldowns: Optional[dict[str, Amount]] = None
+    online: Optional[StrictBool] = None
+    dead: Optional[StrictBool] = None
+    ui_ok: Optional[StrictBool] = None
+    creatures: Optional[list[CreatureState]] = None
+    corpses: Optional[list[CorpseState]] = None
+    open_containers: Optional[list[ContainerState]] = None
+    npc_window: Optional[NpcState | Literal["none", "dialogue", "trade", "depot"]] = None
+    players_detectable: StrictBool = False
+    messages: Optional[list[str]] = None

@@ -17,7 +17,9 @@ nos seguintes casos:
 - o campo é desconhecido, tem confiança abaixo de `safety.min_confidence` ou passou de
   `safety.max_observation_age_s`;
 - o valor é impossível (vida acima da máxima, salto de posição implausível);
-- a interface não foi reconhecida ou a imagem congelou (mesma leitura repetida).
+- a interface não foi reconhecida ou o mesmo timestamp foi repetido. Na captura de tela,
+  uma região animada opcional permite verificar atividade independentemente do timestamp;
+  uma cena estática, sozinha, não prova congelamento.
 
 Ações que dependem de um grupo inválido são suspensas e o motivo é registrado. Se a leitura de
 vida/mana, posição ou interface ficar inconsistente, o controlador entra em `PAUSADO` (tipo
@@ -40,7 +42,7 @@ A cada tick:
 3. Roda o reflexo de cura/mana e a comida.
 4. Executa o handler do estado.
 5. Checa o tempo máximo do estado (`safety.max_state_seconds`). Ao estourar, vai para `PAUSADO`
-   crítico.
+   crítico e descarta as propostas já geradas no tick.
 6. O árbitro executa.
 
 Tarefas longas (rotas, loot, compra, venda, depósito, logout) são procedimentos baseados em
@@ -73,11 +75,15 @@ NAVIGATION(4) > TRADE(5)`. Regras aplicadas:
 - **Confirmação**: um comando com `verify` fica pendente. Comandos com a mesma chave não são
   reenviados até haver confirmação ou expirar o prazo, o que evita, por exemplo, duas poções
   para a mesma queda de vida.
-- **Limite de repetição**: após `max_failures` falhas consecutivas, a chave fica bloqueada por
-  `block_seconds` e um alerta é emitido.
-- **Foco**: sem foco na janela do cliente, nada é enviado. A checagem é dupla no backend real.
+- **Limite de repetição**: após `max_failures` falhas consecutivas (incluindo exceções de
+  envio), a chave fica bloqueada por `block_seconds` e um alerta é emitido.
+- **Foco**: a janela ativa é consultada sem cache antes de cada entrada física. Digitação
+  interrompida não continua em outro aplicativo; modificadores são liberados no encerramento.
 - **Modo observação**: registra "Executaria: ..." e não envia nada.
 - **Desativação**: emergência, morte ou watchdog desligam a execução até o usuário reiniciar.
+  Um evento de cancelamento interrompe sequências de entrada; um lock sincroniza a conclusão
+  do envio em andamento com `disable()`. Não há novo envio após seu retorno. Comandos já
+  entregues ao SO não podem ser revertidos. Mudanças na FSM são serializadas com o tick.
 
 ## Watchdog e não-progresso
 

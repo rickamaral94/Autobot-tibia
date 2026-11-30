@@ -15,7 +15,21 @@ em um cliente real.
 | E. Reabastecimento, comércio, depósito | Implementados e testados no simulador (método `trade_window`) |
 | F. Treino, descanso, métricas | Implementados. Treino por mana, recuperação, logout e métricas testados no simulador; treino offline e stamina **não testados** |
 
-## Testado (58 testes, `python -m pytest`)
+## Testado (`python -m pytest`)
+
+A revisão de runtime acrescenta regressões de concorrência, foco, limites de erros, JSON
+completo e atividade da captura. A execução local após a revisão passa **81 testes**.
+
+- Parada entre a checagem de foco e o envio: não envia o comando.
+- Parada durante combinação de teclas ou digitação: cancela o restante e libera modificadores.
+- Timeout de estado: descarta propostas do mesmo tick.
+- Troca de aplicativo: não reutiliza foco em cache na entrada física.
+- Erros de backend: respeitam intervalo e bloqueio por repetição.
+- JSON: valida tipos, horário, versão e quantidades; lê banco, corpos, recipientes, ofertas,
+  cooldowns e associação explícita de ID à linha da battle list; não repete mensagens do frame.
+- Composição: ignora campos antigos e preserva alertas de morte/desconexão.
+- Captura: monitora região animada opcional, sem classificar uma cena estática como falha.
+- Modo real: a inicialização não depende de `automation_allowed`.
 
 - **Núcleo**: zero ≠ desconhecido; prioridade (cura preterindo loot); grupos de cooldown; sem
   reenvio enquanto aguarda confirmação; limite de repetição com bloqueio; foco perdido; modo
@@ -55,13 +69,14 @@ resultados de métricas (exp/h, lucro/h, consumo) servem apenas para validar a l
 
 ## Pendente de validação ou implementação no cliente real
 
-1. **Identificação do ambiente**: sistema operacional, cliente, versão e servidor (e a permissão
-   de automação). Ainda faltam essas informações (veja as perguntas no fim deste documento).
+1. **Identificação do ambiente**: sistema operacional, cliente, versão e servidor.
+   Não há bloqueio de autorização por perfil, mas faltam os dados para calibrar o cliente.
 2. **Leituras de tela**: precisão das barras, da âncora, da tela de login/morte, dos ícones e da
    battle list em capturas reais e em diferentes níveis de vida/mana. O tempo de leitura por
    quadro também precisa ser medido.
 3. **Posição absoluta**: não é lida da tela. Navegação, combate posicional, loot e comércio no
-   cliente real exigem a fonte JSON ou um leitor novo (ex.: minimapa), a ser validado.
+   cliente real exigem a fonte JSON ou um leitor novo (ex.: minimapa), a ser validado. Para
+   atacar via JSON, a criatura precisa informar `battle_row` (linha visível, começando em zero).
 4. **Comandos sem suporte no backend real**: `MOVE_ITEM` (loot/depósito), `TRADE_BUY`/`TRADE_SELL`,
    `CLOSE_WINDOW` e `LOGOUT` sem hotkey. O árbitro marca esses comandos como "não suportado" e os
    procedimentos falham com segurança.
@@ -70,8 +85,8 @@ resultados de métricas (exp/h, lucro/h, consumo) servem apenas para validar a l
 6. **Teclado/mouse/foco**: testados só com controladores falsos. É preciso conferir o mapeamento
    de teclas (F-keys, combinações), o chat (`say_open_key`), o clique na battle list e no minimapa,
    e o foco em Windows, Linux (xdotool) e macOS.
-7. **Tecla global de emergência**: depende de `pynput` e de uma sessão gráfica. Não foi testada
-   neste ambiente.
+7. **Tecla global de emergência**: depende de `pynput` e de uma sessão gráfica. O cancelamento
+   é testado com entrada falsa; o registro da tecla e a resposta do SO não foram validados.
 8. **Cooldowns, preços, magias e diálogos**: precisam ser confirmados e preenchidos no perfil do
    servidor.
 9. **Treino offline, stamina, comércio por diálogo (`dialogue`), organização de recipientes além

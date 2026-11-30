@@ -64,7 +64,7 @@ def cmd_validar(a):
         print("ERRO:", exc)
         return 1
     print(f"Perfil '{b.profile.name}' ({b.profile.vocation}, nível {b.profile.level}) válido.")
-    print(f"Servidor: {b.server.name} · automação permitida: {b.server.automation_allowed} · "
+    print(f"Servidor: {b.server.name} · automation_allowed (informativo): {b.server.automation_allowed} · "
           f"cliente: {b.server.client.model_dump()}")
     for w in b.warnings:
         print("AVISO:", w)

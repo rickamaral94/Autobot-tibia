@@ -6,7 +6,8 @@ Rode `python -m autobot ambiente` e preencha no perfil do servidor (`client.*`):
 
 - sistema operacional;
 - cliente (oficial, OTClient ou outro) e versão exata;
-- nome do servidor, e se as regras dele **permitem automação** (`automation_allowed`).
+- nome do servidor. `automation_allowed` permanece como informação legada; não é uma trava
+  de execução. Não existe lista de clientes/servidores autorizados no código.
 
 Só marque `client.verified: true` depois de conferir as leituras e as hotkeys no cliente.
 
@@ -15,17 +16,19 @@ Só marque `client.verified: true` depois de conferir as leituras e as hotkeys n
 | Fonte | O que fornece | Confiança |
 |---|---|---|
 | `ScreenPerception` (tela + calibração) | % de vida/mana; valores absolutos **estimados** se `vitals.hp_max/mana_max` estiverem configurados; interface reconhecida (âncora); tela de login (offline); diálogo de morte; condições por ícones (`pz`, `combate` e outros); linhas da battle list com % de vida e nome por template; barras de criaturas na tela de jogo (tiles relativos ao personagem) | Calculada por leitura (fração de pixels reconhecidos, continuidade da barra, correlação do template) |
-| `FileStatePerception` (JSON) | Campos que uma fonte externa permitida pelo servidor escrever. Ex.: módulo do próprio cliente em servidor de teste | Fixa (0,95); arquivo com mais de 1 s = desconhecido |
-| `CompositePerception` | Combina as anteriores, campo a campo, ficando com a observação conhecida de maior confiança. Se qualquer fonte disser que a interface está inválida, essa leitura prevalece | — |
+| `FileStatePerception` (JSON) | Campos do contrato validado em `autobot/perception/state.py`: vitais, posição, inventário, corpos, recipientes, banco, NPC/ofertas, cooldowns e outros | Fixa (0,95); preserva a idade original; arquivo antigo, inválido ou no futuro é desconhecido |
+| `CompositePerception` | Descarta observações antigas, escolhe por confiança e recência; alertas confiáveis de interface inválida, morte e desconexão prevalecem | — |
 
 **Não lido da tela nesta versão** (fica *desconhecido*, nunca zero): posição absoluta,
 capacidade, inventário/quantidades, dinheiro, cooldowns, janelas de NPC/comércio, mensagens.
 Sem posição, a navegação e o combate posicional ficam suspensos pelo validador. Sem inventário,
-o loot e o comércio ficam suspensos. Para esses recursos, use uma fonte JSON ou valide as leituras
-adicionais antes (veja [STATUS.md](STATUS.md)).
+o loot e o comércio ficam suspensos. A fonte JSON fornece estado, mas não implementa comandos
+de entrada ausentes: `MOVE_ITEM`, `TRADE_*` e `CLOSE_WINDOW` continuam sem suporte real.
+Veja [STATUS.md](STATUS.md).
 
-Ataques em área ficam **bloqueados** sempre que a percepção não distingue jogadores
-(`players_detectable: false`).
+Ataques em área ficam **bloqueados** sempre que a fonte escolhida para criaturas não distingue
+jogadores. A fonte de tela atual não os classifica; marcar `players_detectable: true` na
+calibração não altera isso. Um adaptador JSON precisa informar explicitamente essa capacidade.
 
 ## Calibração (painel > Calibração)
 
@@ -42,6 +45,10 @@ Ataques em área ficam **bloqueados** sempre que a percepção não distingue jo
    - `game_view`: região da tela de jogo. Informe `tiles_x`/`tiles_y` conforme o cliente,
      `bar_full_len` (px da barra cheia) e a cor das barras.
    - `minimap`: região e `pixels_per_tile`, usados para clicar e andar (exige posição conhecida).
+   - `liveness_region` (opcional): região de uma animação contínua visível enquanto online;
+     `liveness_timeout_s` (padrão 10 s) é o limite sem mudanças. Não use barras, mapas ou
+     outros elementos que possam ficar imóveis normalmente. Sem essa região, o robô não
+     presume que pixels iguais significam captura congelada.
    - `condition_icons`: `{nome: {file, region, threshold}}`. Os nomes `pz` e `combate` alimentam
      zona de proteção e trava de combate.
 3. Clique em **Testar leitura** e compare o resumo (vida %, mana %, interface, battle list) com o
@@ -55,20 +62,39 @@ Na CLI: `python -m autobot calibrar --calibracao calibration/calibracao.yaml --i
 
 ```json
 {
-  "wall_ts": 1764500000.123,
+  "schema_version": 1,
+  "wall_ts": 0,
   "online": true, "dead": false,
   "hp": 450, "hp_max": 500, "mana": 120, "mana_max": 300,
   "pos": [32000, 31000, 7],
-  "cap": 350.5, "money": 1200, "level": 30, "experience": 123456,
+  "cap": 350.5, "money": 1200, "bank": 5000, "level": 30, "experience": 123456,
   "supplies": {"nome do item": 20},
   "skills": {"magic": 10}, "stamina_min": 2400,
   "target": "id-da-criatura-ou-vazio",
   "conditions": ["pz"], "pz": true, "combat_lock": false,
-  "creatures": [{"id": "123", "name": "nome", "is_player": false, "hp_pct": 100, "pos": [32001, 31000, 7]}],
+  "creatures": [{"id": "123", "name": "nome", "is_player": false, "hp_pct": 100, "pos": [32001, 31000, 7], "battle_row": 0, "attacking_me": true}],
+  "corpses": [{"ref": "c1", "pos": [32002, 31000, 7]}],
+  "open_containers": [{"ref": "backpack", "kind": "backpack", "items": [["gold", 100]]}],
+  "npc_window": {"kind": "trade", "npc": "Nome do NPC", "offers": [["nome do item", 50, 10]]},
+  "cooldowns": {"healing": 0.5},
   "players_detectable": true,
   "messages": []
 }
 ```
 
-Campos ausentes ficam desconhecidos. `wall_ts` é o horário Unix de escrita. O arquivo deve ser
-regravado continuamente; se ficar com mais de 1 s, todos os campos dele são descartados.
+O exemplo é estrutural e contém dados fictícios: não o utilize para controlar uma conta.
+O adaptador deve publicar somente o estado observado do cliente. `wall_ts` deve receber o
+horário Unix real da observação (por exemplo, `time.time()` no produtor), nunca o horário em
+que uma leitura antiga foi copiada. O exemplo usa zero e será rejeitado por estar velho.
+
+Campos ausentes ficam desconhecidos. `online`, `dead`, `pz`, `combat_lock` e `is_player`
+precisam ser booleanos JSON (`true`/`false`), não texto. Quantidades não podem ser negativas.
+Versões desconhecidas, JSON parcial e valores inválidos são recusados sem derrubar o runtime.
+Publique por substituição atômica de arquivo para evitar leituras durante uma escrita parcial.
+Se o frame tiver mais de 1 s ou horário mais de 250 ms no futuro, seus campos são descartados.
+Mensagens devem conter somente os eventos daquele frame; reler o mesmo `wall_ts` não os repete.
+
+`battle_row` é a linha **atual** da criatura na battle list, começando em zero. Não é o ID do
+jogo: o produtor precisa atualizar essa associação quando a lista mudar. Sem associação
+explícita (ou ID no formato `bl:N`), o backend não tenta adivinhar onde clicar. A lista exige
+calibração. Recipientes de corpos usam `ref: "corpse:<ref-do-corpo>"`; o depósito usa `"depot"`.
