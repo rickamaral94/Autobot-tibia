@@ -66,6 +66,7 @@ class ServerProfile(_M):
     client: ClientInfo = Field(default_factory=ClientInfo)
     cooldown_groups: dict[str, float] = Field(default_factory=dict)
     default_cooldown: float = 1.0
+    cooldown_margin_s: float = 0.3        # margem para latência de rede/cliente
     min_action_interval: float = 0.2
     max_actions_per_tick: int = 1
     items: dict[str, ItemInfo] = Field(default_factory=dict)

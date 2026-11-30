@@ -29,12 +29,15 @@ class Arbiter:
     def __init__(self, backend: InputBackend, clock: Clock, log: EventLog,
                  cooldowns: dict, min_interval: float = 0.2, max_actions_per_tick: int = 1,
                  max_failures: int = 3, block_seconds: float = 30.0, observe: bool = False,
-                 default_cooldown: float = 0.0):
+                 default_cooldown: float = 0.0, cooldown_margin: float = 0.0):
         self.backend = backend
         self.clock = clock
         self.log = log
         self.cooldowns = dict(cooldowns)
         self.default_cooldown = default_cooldown
+        # margem somada ao cooldown: o envio ocorre antes de o cliente aplicar a ação
+        # (latência variável), então liberar o grupo exatamente no cooldown causa exaustão
+        self.cooldown_margin = cooldown_margin
         self.min_interval = min_interval
         self.max_actions_per_tick = max_actions_per_tick
         self.max_failures = max_failures
@@ -184,7 +187,7 @@ class Arbiter:
                         if cmd.cooldown_group:
                             used_groups.add(cmd.cooldown_group)
                             cd = self.cooldowns.get(cmd.cooldown_group, self.default_cooldown)
-                            self._group_ready[cmd.cooldown_group] = now + cd
+                            self._group_ready[cmd.cooldown_group] = now + cd + self.cooldown_margin
                         if cmd.verify is not None:
                             self._pending[key] = _Pending(cmd, snap, now + cmd.verify_timeout)
                         self.log.emit(now, "comando", cmd.describe(), cmd=cmd.to_dict())

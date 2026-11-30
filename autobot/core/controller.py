@@ -15,7 +15,7 @@ from ..modules.healing import Healing
 from ..modules.looting import Looting, loot_proc
 from ..modules.navigation import RouteRunner, follow_route
 from ..modules.support import Metrics, Rest, Training
-from ..modules.trade import buy_proc, deposit_proc, depositable, plan_purchase, sell_proc, sellable
+from ..modules.trade import travel_to, buy_proc, deposit_proc, depositable, plan_purchase, sell_proc, sellable
 from ..perception.validator import PerceptionValidator
 from .arbiter import Arbiter
 from .commands import Command, InputBackend, Kind, Priority
@@ -56,7 +56,8 @@ class Controller:
         self.arbiter = Arbiter(backend, clock, self.log, s.cooldown_groups,
                                min_interval=s.min_action_interval,
                                max_actions_per_tick=s.max_actions_per_tick, observe=observe,
-                               default_cooldown=s.default_cooldown)
+                               default_cooldown=s.default_cooldown,
+                               cooldown_margin=s.cooldown_margin_s)
         self.ctx = Ctx(bundle, clock, self.log, self.arbiter)
         self.validator = PerceptionValidator(p.safety.min_confidence, p.safety.max_observation_age_s)
         self.healing = Healing(self.ctx)
@@ -509,6 +510,17 @@ class Controller:
             if runner.done and runner.failed:
                 ctx.bb.flags.pop("expected_offline", None)
                 self._pause("critico", f"treino offline: {runner.failed.reason}")
+            return
+        tpos = p.locations.pos("training")
+        me = ctx.pos()
+        if tpos is not None and me is not None and me.dist(tpos) > 1:
+            runner = self._run_proc(lambda: travel_to(ctx, tpos, tolerance=1, source="treino"),
+                                    "ir_treino")
+            if runner.done and runner.failed:
+                self._pause("critico", f"não foi possível chegar ao local de treino: "
+                            f"{runner.failed.reason}")
+            else:
+                self.reason = f"indo para o local de treino {tpos}"
             return
         status, cmd = self.training.tick()
         if cmd:

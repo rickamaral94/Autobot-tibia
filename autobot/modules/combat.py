@@ -252,7 +252,8 @@ class Combat:
                 out.append(self._move_cmd(spot, priority,
                                           f"manter distância {t.keep_distance} de {cur.name}"))
         # magias/runas
-        for rule in ctx.profile.attacks:
+        # regras de área têm preferência quando suas condições (monstros, jogadores) são satisfeitas
+        for rule in sorted(ctx.profile.attacks, key=lambda r: 0 if r.kind == "area" else 1):
             why = self._spell_ok(rule, risk, cur)
             if why is not None:
                 continue

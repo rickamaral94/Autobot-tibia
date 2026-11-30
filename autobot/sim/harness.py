@@ -30,12 +30,16 @@ class SimHarness:
                                observe=observe)
         self.dt = self.scenario["tick"]
         self.states_seen: list = []
+        self.sent_log: list = []      # (t, estado, origem, tipo, payload) de comandos enviados
 
     def step(self) -> None:
         self.world.step(self.dt)
         self.clock.t = self.world.t
         self.ctrl.tick()
         st = self.ctrl.state.value
+        for cmd, outcome in self.ctrl.arbiter.last_results:
+            if outcome.value == "enviado":
+                self.sent_log.append((self.world.t, st, cmd.source, cmd.kind.value, dict(cmd.payload)))
         if not self.states_seen or self.states_seen[-1] != st:
             self.states_seen.append(st)
 
