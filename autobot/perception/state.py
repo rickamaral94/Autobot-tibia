@@ -40,7 +40,9 @@ class ContainerState(Record):
 
     @model_validator(mode="after")
     def consistent_slots(self):
-        if self.slots:
+        if len({item for item, _ in self.items}) != len(self.items):
+            raise ValueError("item agregado duplicado no recipiente")
+        if self.slots or "slots" in self.model_fields_set:
             from collections import Counter
             if len({s.index for s in self.slots}) != len(self.slots):
                 raise ValueError("índice de slot duplicado")
@@ -49,7 +51,7 @@ class ContainerState(Record):
             totals = Counter()
             for s in self.slots:
                 totals[s.item] += s.count
-            if self.items and dict(self.items) != dict(totals):
+            if "items" in self.model_fields_set and dict(self.items) != dict(totals):
                 raise ValueError("quantidade agregada diverge dos slots")
             self.items = list(totals.items())
         return self
@@ -81,9 +83,11 @@ class StateFrame(Record):
     level: Optional[Count] = None
     experience: Optional[Count] = None
     supplies: Optional[dict[str, Count]] = None
+    inventory_complete: Optional[StrictBool] = None  # false = partial inventory; never infer absence
     skills: Optional[dict[str, Count]] = None
     skill_progress: Optional[dict[str, Annotated[float, Field(ge=0, le=100)]]] = None
     equipment: Optional[dict[str, str]] = None
+    equipment_complete: Optional[StrictBool] = None
     fight_mode: Optional[Literal["defensive", "balanced", "offensive"]] = None
     item_charges: Optional[dict[str, Count]] = None
     movement_mode: Optional[Literal["stand", "chase"]] = None
@@ -104,3 +108,17 @@ class StateFrame(Record):
     messages: Optional[list[str]] = None
     walkable_tiles: Optional[list[Tile]] = None
     blocked_tiles: Optional[list[Tile]] = None
+
+    @model_validator(mode="after")
+    def unique_entities(self):
+        for entries, attribute, label in (
+                (self.open_containers, "ref", "recipiente"),
+                (self.corpses, "ref", "corpo"),
+                (self.creatures, "id", "criatura")):
+            identities = [str(getattr(entry, attribute)) for entry in entries or []]
+            if len(identities) != len(set(identities)):
+                raise ValueError(f"identificador duplicado de {label}")
+        rows = [c.battle_row for c in self.creatures or [] if c.battle_row is not None]
+        if len(rows) != len(set(rows)):
+            raise ValueError("linha da battle list associada a mais de uma criatura")
+        return self

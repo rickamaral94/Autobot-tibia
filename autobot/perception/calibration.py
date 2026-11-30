@@ -92,6 +92,7 @@ class NumericCfg(_M):
     threshold: float = Field(default=.9, ge=.5, le=1)
     decimal: Literal[".", ","] = "."
     max_value: float = Field(default=1e12, gt=0)
+    match_margin: float = Field(default=.02, ge=0, le=1)
 
 
 class ContainerGridCfg(_M):
@@ -107,6 +108,8 @@ class ContainerGridCfg(_M):
     blank_count_is_one: bool = False
     close: Optional[Point] = None
     quantity_dialog: Literal["never", "partial", "always"] = "partial"
+    kind: Optional[Literal["backpack", "corpse", "depot"]] = None
+    match_margin: float = Field(default=.02, ge=0, le=1)
 
     @model_validator(mode="after")
     def valid_grid(self):
@@ -180,6 +183,7 @@ class EquipmentReadCfg(_M):
     region: Region
     empty_template: str
     item_templates: dict[str, str]
+    match_margin: float = Field(default=.02, ge=0, le=1)
 
 
 class DesktopInputCfg(_M):

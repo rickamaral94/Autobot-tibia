@@ -48,7 +48,7 @@ def score_item(ctx, item, skill=None, training=False):
     if training and "weapon" in g.slots and skill in ("axe","sword","club","distance"):
         attack_score = 100 - abs(attack-cfg.training_attack_target)*10
     else:
-        base_skill = (ctx.snap.skills.value or {}).get(g.weapon_skill, 0) if ctx.snap.skills.known else 0
+        base_skill = (ctx.snap.skills.value or {}).get(g.weapon_skill, 0) if ctx.usable(ctx.snap.skills) else ctx.profile.skills.get(g.weapon_skill, 0)
         attack_score = attack * (1+base_skill/100) * weights.get("attack", 0)
     total = attack_score + sum(value*weights.get(name, 0) for name, value in stats.items())
     if skill:
@@ -70,7 +70,7 @@ def optimize_loadout(ctx, task=None):
     owned.update(item for item in current.values() if item)
     skill = task.skill if task else cfg.primary_skill
     if skill is None:
-        skills = snap.skills.value if snap.skills.known else ctx.profile.skills
+        skills = snap.skills.value if ctx.usable(snap.skills) else ctx.profile.skills
         skill = max(("axe","sword","club","distance","magic","fist"), key=lambda k: skills.get(k, 0))
     pinned = dict(cfg.pinned_items)
     if task and task.training_weapon:
@@ -173,14 +173,22 @@ def optimize_loadout(ctx, task=None):
     return report
 
 
-def apply_loadout(ctx, desired):
+def check_swap_state(ctx):
     if not ctx.usable(ctx.snap.equipment):
         raise ProcFail("equipamento atual desconhecido", critical=True)
+    if not ctx.health.is_ok("inventory") or not ctx.usable(ctx.snap.supplies):
+        raise ProcFail("inventário atual desconhecido para trocar set", critical=True)
     if ctx.profile.equipment_optimizer.safe_zone_only and not (
             ctx.usable(ctx.snap.in_protection_zone) and ctx.snap.in_protection_zone.value):
         raise ProcFail("troca de set exige zona segura", critical=True)
-    if ctx.snap.combat_lock.known and ctx.snap.combat_lock.value:
+    if not ctx.usable(ctx.snap.combat_lock):
+        raise ProcFail("trava de combate desconhecida para trocar set", critical=True)
+    if ctx.snap.combat_lock.value:
         raise ProcFail("troca de set suspensa durante combate", critical=True)
+
+
+def apply_loadout(ctx, desired):
+    check_swap_state(ctx)
     current = dict(ctx.snap.equipment.value)
     order = list(SLOTS)
     new_weapon = desired.get("weapon")
@@ -194,6 +202,7 @@ def apply_loadout(ctx, desired):
         old = ctx.snap.equipment.value.get(slot) or None
         if old == item:
             continue
+        check_swap_state(ctx)
         if item and (not eligible(ctx, item) or slot not in ctx.server.items[item].gear.slots):
             raise ProcFail(f"item {item} não é elegível para {slot}", critical=True)
         if item and (ctx.snap.supply(item) or 0) < 1:
@@ -204,7 +213,10 @@ def apply_loadout(ctx, desired):
             return None
         yield from send(ctx, Command(Kind.EQUIP_ITEM if item else Kind.UNEQUIP_ITEM,
             Priority.TRADE, "equipamentos", f"equipar {slot}: {item or 'vazio'}",
-            payload={"slot": slot, "item": item, "previous": old}, verify=verify,
+            payload={"slot": slot, "item": item, "previous": old,
+                     "require_safe_zone": ctx.profile.equipment_optimizer.safe_zone_only,
+                     "min_confidence": ctx.profile.safety.min_confidence,
+                     "max_observation_age_s": ctx.profile.safety.max_observation_age_s}, verify=verify,
             verify_timeout=3, key=f"equip:{slot}", non_idempotent=True))
 
 
@@ -217,7 +229,11 @@ class EquipmentManager:
             return self.report
         key = json.dumps([self.ctx.snap.equipment.value, self.ctx.snap.supplies.value,
                           self.ctx.snap.skills.value, self.ctx.snap.item_charges.value, self.ctx.snap.level.value,
-                          self.ctx.profile.equipment_optimizer.model_dump(), task.model_dump() if task else None], sort_keys=True)
+                          self.ctx.profile.equipment_optimizer.model_dump(), task.model_dump() if task else None,
+                          {name: info.model_dump() for name, info in self.ctx.server.items.items()},
+                          self.ctx.profile.vocation, self.ctx.profile.level, self.ctx.profile.skills,
+                          {field: self.ctx.usable(self.ctx.snap.get(field)) for field in
+                           ("equipment", "supplies", "skills", "level", "item_charges")}], sort_keys=True)
         # Observation timestamps do not alter the result, but validity is checked separately.
         if key != self._key or not self.ctx.usable(self.ctx.snap.equipment) or not self.ctx.health.is_ok("inventory"):
             self.report = optimize_loadout(self.ctx, task)

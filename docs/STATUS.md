@@ -17,6 +17,13 @@ em um cliente real.
 | G. Equipamentos e fila de skills (0.3.0) | Busca conjunta do set, equipar/retirar com confirmação, modos defensivo/parado, treino de combate, magic, fishing e exercício. Testados em simulador e com imagens/entrada falsas; **sem teste no cliente real** |
 | H. Referência do cliente oficial (0.3.1) | Perfil padrão no modo real, calibração inicial e controles oficiais adaptáveis. Ctrl+clique e liberação de modificador testados com entrada falsa; cobertura de OTs **não medida** |
 
+## Integridade da autonomia (0.3.2)
+
+Leituras ambíguas, inventário parcial, identificação de recipientes e revalidação de
+cada troca de set foram revisados. Há testes de regressão e CI para Linux/Windows;
+consulte os resultados na aba Actions. Nenhuma dessas verificações substitui o teste
+no cliente real. Detalhes em [AUTONOMIA-RODADA-1.md](AUTONOMIA-RODADA-1.md).
+
 ## Testado (`python -m pytest`)
 
 A suíte cobre concorrência, foco, limites de erros, JSON, atividade da captura e os recursos

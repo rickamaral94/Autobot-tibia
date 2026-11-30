@@ -283,7 +283,10 @@ class DesktopInput(InputBackend):
     def _container(self, ref, snapshot):
         if not snapshot.open_containers.known:
             raise ValueError("recipientes desconhecidos")
-        view = next((c for c in snapshot.open_containers.value if c.ref == ref), None)
+        matches = [c for c in snapshot.open_containers.value if c.ref == ref]
+        if len(matches) > 1:
+            raise ValueError("identificador de recipiente duplicado")
+        view = matches[0] if matches else None
         if view is None:
             raise ValueError(f"recipiente {ref} não está aberto")
         grid = self.calib.container_grids.get(ref) or self.calib.container_grids.get(view.kind)
@@ -314,6 +317,17 @@ class DesktopInput(InputBackend):
 
     def _equip(self, cmd, snapshot):
         p=cmd.payload
+        def usable(observation):
+            return observation.usable(snapshot.ts, p.get("min_confidence", .8),
+                                      p.get("max_observation_age_s", 1.0))
+        if p.get("require_safe_zone") and (
+                not usable(snapshot.in_protection_zone) or not snapshot.in_protection_zone.value):
+            raise ValueError("troca de equipamento exige zona segura confirmada")
+        if p.get("require_safe_zone") is not None:
+            if not usable(snapshot.combat_lock) or snapshot.combat_lock.value:
+                raise ValueError("trava de combate impede troca de equipamento")
+            if not usable(snapshot.equipment) or not usable(snapshot.open_containers):
+                raise ValueError("equipamento ou recipientes desatualizados para trocar set")
         slot,item=p["slot"],p.get("item")
         binding=self.calib.equipment_slots.get(slot)
         if binding is None or not snapshot.equipment.known or \
