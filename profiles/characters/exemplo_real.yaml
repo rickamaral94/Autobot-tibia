@@ -76,6 +76,23 @@ session:
   stop_on_player_seen: true      # conservador em ambiente compartilhado
   end_action: stop
 
+autonomy:
+  enabled: true
+  learning_min_seconds: 120
+  return_seconds: 120            # estimativa inicial; ajustar ao trajeto validado
+  return_margin_seconds: 60
+  consumption_margin: 1.25
+  emergency_mana_reserve: 0      # preencher conforme as curas configuradas
+  adaptive_targeting: false
+  npc_recovery_attempts: 2
+  memory_enabled: true
+  recording: false              # se ligado, grava observações e imagens de incidentes
+
+navigation:
+  known_tiles: []               # somente tiles efetivamente conhecidos/transitáveis
+  max_search_nodes: 10000
+  tile_seconds: 0.4
+
 safety:
   client_window_title: ""        # regex do título da janela do cliente (obrigatório no modo real)
   require_focus: true

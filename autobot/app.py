@@ -11,6 +11,7 @@ from typing import Optional
 from .config.loader import load_bundle
 from .core.controller import Controller
 from .core.eventlog import EventLog
+from .core.memory import SessionMemory, profile_scope
 from .core.types import Clock
 from .modules.navigation import RouteRecorder
 from .runtime import BotRuntime
@@ -60,15 +61,22 @@ class BotApp:
     def build(self) -> None:
         if self.runtime:
             self.runtime.shutdown()
+            self.ctrl.planner.flush()
+            self.ctrl.memory.finish({"reason": "reinicialização", "metrics": self.ctrl.metrics.per_hour()})
+            self.ctrl.memory.close()
+            self.ctrl.log.close()
         if self.hotkey is not None:
             self.hotkey.stop()
             self.hotkey = None
         bundle = load_bundle(self.profile_path)
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        scope = profile_scope(bundle, self.mode)
+        memory_path = self.log_dir / "memory" / f"{scope}.sqlite3" if bundle.profile.autonomy.memory_enabled else None
+        memory = SessionMemory(memory_path, scope, bundle.profile.autonomy.incidents_limit)
         log = EventLog(self.log_dir / f"sessao_{bundle.profile.name.replace(' ', '_')}.jsonl")
         if self.mode == "sim":
             from .sim.harness import SimHarness
-            self.harness = SimHarness(bundle=bundle, seed=self.seed, log=log)
+            self.harness = SimHarness(bundle=bundle, seed=self.seed, log=log, memory=memory)
             self.ctrl: Controller = self.harness.ctrl
             dt = self.harness.dt
 
@@ -79,14 +87,20 @@ class BotApp:
                                       before_tick=before,
                                       watchdog_timeout=bundle.profile.safety.watchdog_timeout_s)
         else:
-            self.ctrl = self._build_real(bundle, log)
+            self.ctrl = self._build_real(bundle, log, memory=memory)
             self.runtime = BotRuntime(self.ctrl, tick_s=0.1,
                                       watchdog_timeout=bundle.profile.safety.watchdog_timeout_s)
         self.bundle = bundle
         self.runtime.before_tick = self._wrap_recorder(self.runtime.before_tick)
+        self.frame_recorder = None
+        if bundle.profile.autonomy.recording:
+            from .core.recording import FrameRecorder
+            self.frame_recorder = FrameRecorder(self.log_dir / "recordings" / memory.session,
+                                                bundle.profile.autonomy.max_recorded_frames)
+            self.runtime.after_tick = lambda: self.frame_recorder.record(self.ctrl)
         self.runtime.start()
 
-    def _build_real(self, bundle, log) -> Controller:
+    def _build_real(self, bundle, log, memory=None) -> Controller:
         from .io.desktop import DesktopInput, FocusGuard, install_emergency_hotkey
         from .perception.calibration import Calibration
         from .perception.screen import CompositePerception, FileStatePerception, ScreenPerception, mss_capture
@@ -100,9 +114,10 @@ class BotApp:
             sources.append(FileStatePerception(self.state_file, clock))
         perception = sources[0] if len(sources) == 1 else CompositePerception(sources, clock)
         focus = FocusGuard(bundle.profile.safety.client_window_title)
-        backend = DesktopInput(calib, focus)
+        backend = DesktopInput(calib, focus, capture=sources[0].capture,
+                               protected_items=bundle.profile.protected_items())
         # modo real SEMPRE inicia em observação; o usuário desliga conscientemente no painel
-        ctrl = Controller(bundle, perception, backend, clock, log, observe=True)
+        ctrl = Controller(bundle, perception, backend, clock, log, observe=True, memory=memory)
         self.hotkey = install_emergency_hotkey(bundle.profile.safety.emergency_hotkey,
                                                lambda: ctrl.emergency_stop("tecla global de emergência"))
         if self.hotkey is None:
@@ -151,6 +166,8 @@ class BotApp:
             st["alertas"] = self.ctrl.log.alerts(40)
             st["erro_laco"] = self.runtime.error
             st["watchdog"] = self.runtime.watchdog.tripped
+            from .core.commands import Kind
+            st["capacidades"] = {kind.value: self.ctrl.arbiter.backend.supports(kind) for kind in Kind}
             if self.harness is not None:
                 st["sim"] = self.sim_view()
         return st
@@ -170,6 +187,11 @@ class BotApp:
     def shutdown(self) -> None:
         if self.runtime:
             self.runtime.shutdown()
+            if not self.ctrl.memory.closed:
+                self.ctrl.planner.flush()
+                self.ctrl.memory.finish({"reason": "aplicação encerrada", "metrics": self.ctrl.metrics.per_hour()})
+                self.ctrl.memory.close()
+                self.ctrl.log.close()
         if self.hotkey is not None:
             try:
                 self.hotkey.stop()

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..config.loader import read_yaml, write_yaml
 
@@ -80,12 +80,94 @@ class MinimapCfg(_M):
     pixels_per_tile: float
 
 
+class Point(_M):
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+
+
+class NumericCfg(_M):
+    region: Region
+    colors: list[ColorSpec]
+    digits: dict[str, str]       # glyph -> PNG; digit crops from the actual client/font
+    threshold: float = Field(default=.9, ge=.5, le=1)
+    decimal: Literal[".", ","] = "."
+    max_value: float = Field(default=1e12, gt=0)
+
+
+class ContainerGridCfg(_M):
+    region: Region
+    anchor: TemplateCfg
+    columns: int = Field(gt=0)
+    rows: int = Field(gt=0)
+    icon: Region                # relative to each grid cell
+    empty_template: str
+    item_templates: dict[str, str]
+    stackable: list[str] = Field(default_factory=list)
+    count: Optional[NumericCfg] = None  # region relative to each cell
+    blank_count_is_one: bool = False
+    close: Optional[Point] = None
+    quantity_dialog: Literal["never", "partial", "always"] = "partial"
+
+    @model_validator(mode="after")
+    def valid_grid(self):
+        if self.region.w % self.columns or self.region.h % self.rows:
+            raise ValueError("região deve ser divisível pelo número de linhas/colunas")
+        shape = (self.region.h // self.rows, self.region.w // self.columns)
+        if not self.icon.inside(shape) or (self.count and not self.count.region.inside(shape)):
+            raise ValueError("ícone/quantidade fora da célula do recipiente")
+        return self
+
+    def center(self, index: int) -> Point:
+        if not 0 <= index < self.columns * self.rows:
+            raise ValueError("slot fora da grade calibrada")
+        return Point(x=int(self.region.x + (index % self.columns + .5) * self.region.w / self.columns),
+                     y=int(self.region.y + (index // self.columns + .5) * self.region.h / self.rows))
+
+
+class QuantityDialogCfg(_M):
+    anchor: TemplateCfg
+    field: Point
+    confirm: Point
+    readback: NumericCfg
+
+
+class TradeItemCfg(_M):
+    select: Point
+    selected: TemplateCfg
+    price: NumericCfg
+
+
+class TradeActionCfg(_M):
+    anchor: TemplateCfg
+    tab: Optional[Point] = None
+    quantity: Point
+    quantity_readback: NumericCfg
+    confirm: Point
+    items: dict[str, TradeItemCfg]
+
+
+class OfferReadCfg(_M):
+    item_anchor: TemplateCfg
+    buy_price: Optional[NumericCfg] = None
+    sell_price: Optional[NumericCfg] = None
+
+
+class NpcReadCfg(_M):
+    anchor: TemplateCfg
+    kind: Literal["dialogue", "trade", "depot"]
+    npc: Optional[str] = None
+    offers: dict[str, OfferReadCfg] = Field(default_factory=dict)
+
+
 class DesktopInputCfg(_M):
     say_open_key: Optional[str] = None     # tecla para focar o chat (se necessário)
     say_send_key: str = "enter"
     step_keys: dict[str, str] = Field(default_factory=lambda: {
         "0,-1": "up", "0,1": "down", "-1,0": "left", "1,0": "right"})
     key_hold_s: float = 0.03
+    stop_attack_key: Optional[str] = None
+    logout_key: Optional[str] = None
+    ui_settle_s: float = Field(default=.15, ge=0, le=2)
 
 
 class Calibration(_M):
@@ -106,6 +188,16 @@ class Calibration(_M):
     players_detectable: bool = False       # True só se a leitura distingue jogadores
     input: DesktopInputCfg = Field(default_factory=DesktopInputCfg)
     verified: bool = False
+    scalar_fields: dict[str, NumericCfg] = Field(default_factory=dict)
+    position_fields: Optional[list[NumericCfg]] = None   # x,y,z, if displayed by client
+    container_grids: dict[str, ContainerGridCfg] = Field(default_factory=dict)
+    inventory_complete: bool = False   # true only if grids cover all carried items/containers
+    quantity_dialog: Optional[QuantityDialogCfg] = None
+    trade_buy: Optional[TradeActionCfg] = None
+    trade_sell: Optional[TradeActionCfg] = None
+    trade_close: Optional[Point] = None
+    npc_reads: list[NpcReadCfg] = Field(default_factory=list)
+    message_templates: dict[str, TemplateCfg] = Field(default_factory=dict)
 
     @classmethod
     def load(cls, path) -> "Calibration":
@@ -164,13 +256,14 @@ def _dark(crop: np.ndarray, level: int = 60) -> np.ndarray:
 
 def ncc(a: np.ndarray, b: np.ndarray) -> float:
     """Correlação cruzada normalizada entre duas imagens do mesmo tamanho."""
-    a = a[..., :3].astype(np.float32).ravel()
-    b = b[..., :3].astype(np.float32).ravel()
+    raw_a, raw_b = a[..., :3], b[..., :3]
+    a = raw_a.astype(np.float32).ravel()
+    b = raw_b.astype(np.float32).ravel()
     a -= a.mean()
     b -= b.mean()
     den = np.sqrt((a * a).sum() * (b * b).sum())
     if den < 1e-6:
-        return 1.0 if np.allclose(a, b) else 0.0
+        return 1.0 if np.allclose(raw_a, raw_b, atol=2) else 0.0
     return float((a * b).sum() / den)
 
 
@@ -188,16 +281,23 @@ def match_template(img: np.ndarray, tpl: np.ndarray, region: Optional[Region] = 
     t = tpl[..., :3].mean(axis=-1).astype(np.float32)
     t = t - t.mean()
     tn = np.sqrt((t * t).sum()) or 1.0
-    win = np.lib.stride_tricks.sliding_window_view(g, (th, tw))[::stride, ::stride]
-    wm = win.mean(axis=(-1, -2), keepdims=True)
-    wc = win - wm
-    num = (wc * t).sum(axis=(-1, -2))
-    den = np.sqrt((wc * wc).sum(axis=(-1, -2))) * tn
-    score = np.where(den > 1e-6, num / np.maximum(den, 1e-6), 0.0)
-    iy, ix = np.unravel_index(int(np.argmax(score)), score.shape)
+    # Process strips instead of materializing H*W*template_area float arrays.
+    # A wide search remains CPU-intensive; calibration should restrict the region.
+    best_score, iy, ix = -1.0, 0, 0
+    for y0 in range(0, H-th+1, 16*stride):
+        y1 = min(H-th+1, y0+16*stride)
+        win = np.lib.stride_tricks.sliding_window_view(g[y0:y1+th-1], (th, tw))[::stride, ::stride]
+        sums = win.sum(axis=(-1,-2))
+        squares = np.einsum("ijxy,ijxy->ij", win, win)
+        num = np.einsum("ijxy,xy->ij", win, t)
+        den = np.sqrt(np.maximum(0, squares-sums*sums/(th*tw))) * tn
+        score = np.where(den > 1e-6, num/np.maximum(den, 1e-6), 0.0)
+        cy, cx = np.unravel_index(int(np.argmax(score)), score.shape)
+        if float(score[cy,cx]) > best_score:
+            best_score, iy, ix = float(score[cy,cx]), y0//stride+cy, cx
     ox = (region.x if region else 0) + ix * stride
     oy = (region.y if region else 0) + iy * stride
-    return float(score[iy, ix]), (ox, oy)
+    return best_score, (ox, oy)
 
 
 def load_png(path: Path) -> np.ndarray:

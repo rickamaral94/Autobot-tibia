@@ -93,6 +93,10 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
     <div class="card"><h2>Métricas</h2><div id="metr" class="small"></div><h2 style="margin-top:10px">Sugestões (não aplicadas automaticamente)</h2><ul id="sug" class="small"></ul></div>
   </div>
   <div class="grid" style="margin-top:12px">
+    <div class="card"><h2>Planejamento</h2><div id="planejamento" class="small mut">aguardando observações</div></div>
+    <div class="card"><h2>Diagnóstico e recuperação</h2><div id="diagnosticos" class="small mut">nenhuma falha recente</div><h2>Ações configuradas</h2><div id="capacidades" class="small"></div></div>
+  </div>
+  <div class="grid" style="margin-top:12px">
     <div class="card"><h2>Alertas</h2><div class="scroll small" id="alertas"></div></div>
     <div class="card"><h2>Histórico de estados</h2><div class="scroll small"><table id="hist"></table></div></div>
   </div>
@@ -245,7 +249,24 @@ async function poll() {
       + `<tr><td>capacidade livre</td><td>${sn.capacity.value ?? "?"}</td></tr><tr><td>dinheiro</td><td>${sn.money.value ?? "?"}</td></tr>` : "<tr><td>inventário desconhecido</td></tr>";
     const m = st.metricas || {};
     $("#metr").innerHTML = `<table>${Object.entries(m).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("")}<tr><td>abates</td><td>${st.abates}</td></tr><tr><td>gasto na sessão</td><td>${st.gasto_sessao}</td></tr></table>`;
-    $("#sug").innerHTML = (st.sugestoes || []).map(s => `<li>${esc(s)}</li>`).join("") || "<li class='mut'>sem sugestões</li>";
+    $("#sug").innerHTML = [...(st.sugestoes || []), ...(st.aprendizado || [])].map(s => `<li>${esc(s)}</li>`).join("") || "<li class='mut'>sem sugestões</li>";
+    const plan = st.planejamento || {};
+    $("#planejamento").innerHTML = plan.return_seconds == null ? "aguardando observações" :
+      `<p>Retorno com margem: ${Number(plan.return_seconds).toFixed(0)} s</p>` +
+      Object.entries(plan.supply_seconds || {}).map(([item, s]) => `<p>${esc(item)}: ${Math.floor(s / 60)} min ${Math.round(s % 60)} s de estoque estimado</p>`).join("") +
+      (plan.return_reason ? `<p class="warn">${esc(plan.return_reason)}</p>` : "") +
+      (plan.retreat ? "<p class='bad'>Recuo por perda recente de vida</p>" : "");
+    const diagnosisLabels = {focus:"Aguardando foco do jogo", capability:"Interface ainda não configurada",
+      uncertain_transaction:"Conferir inventário e saldo", navigation:"Verificar caminho conhecido",
+      npc:"Verificar diálogo e distância", mana:"Mana insuficiente", cooldown:"Aguardar recarga",
+      hotkey:"Verificar atalho ou usar regra alternativa", unknown:"Intervenção necessária"};
+    $("#diagnosticos").innerHTML = (st.diagnosticos || []).slice(-6).reverse().map(d =>
+      `<p>${esc(diagnosisLabels[d.category] || d.category)} · ${esc(d.command.source)}</p>`).join("") || "nenhuma falha recente";
+    const actionNames = {press_key:"Atalhos",say:"Diálogo",walk_to:"Minimapa",step:"Passos",attack:"Selecionar alvo",
+      stop_attack:"Parar ataque",use_at:"Usar objeto",move_item:"Mover itens",trade_buy:"Comprar",trade_sell:"Vender",
+      close_window:"Fechar janela",logout:"Sair do jogo"};
+    $("#capacidades").innerHTML = Object.entries(st.capacidades || {}).map(([name, ok]) =>
+      `<span class="tag ${ok ? "ok" : "warn"}">${esc(actionNames[name] || name)}: ${ok ? "configurado" : "pendente"}</span>`).join(" ");
     $("#alertas").innerHTML = (st.alertas || []).slice().reverse().map(a => `<div><span class="tag ${a.level === "critico" ? "bad" : "warn"}">${a.level}</span> t=${a.t} ${esc(a.msg)}</div>`).join("") || "<span class='mut'>nenhum</span>";
     $("#hist").innerHTML = (st.historico || []).slice().reverse().map(h => `<tr><td>${h[0]}</td><td>${h[1]} → <b>${h[2]}</b></td><td>${esc(h[3])}</td></tr>`).join("");
     $("#simcard").classList.toggle("hide", !st.sim); $("#rmapcard").classList.toggle("hide", !st.sim);

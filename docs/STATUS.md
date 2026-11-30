@@ -9,16 +9,27 @@ em um cliente real.
 | Etapa | Situação |
 |---|---|
 | A. Simulador, controlador central, modo observação | Implementado e testado no simulador |
-| B. Percepção e calibração | Implementada. Testada com imagens sintéticas; **sem validação em captura real** |
+| B. Percepção e calibração | Barras, números por glifos, grades/slots, preços e respostas por template. Testados com imagens sintéticas; **sem validação em captura real** |
 | C. Cura e combate | Implementados e testados no simulador |
-| D. Navegação e loot | Implementados e testados no simulador |
-| E. Reabastecimento, comércio, depósito | Implementados e testados no simulador (método `trade_window`) |
-| F. Treino, descanso, métricas | Implementados. Treino por mana, recuperação, logout e métricas testados no simulador; treino offline e stamina **não testados** |
+| D. Navegação e loot | Waypoints, A* em tiles conhecidos, recuperação limitada e confirmação de origem/destino. Testados no simulador; arraste real testado com entrada falsa |
+| E. Reabastecimento, comércio, depósito | Ciclo simulado e bindings de interface com leitura de seleção, preço e quantidade; sem teste em cliente real |
+| F. Treino, descanso, métricas | Inclui planejador de recursos/risco, memória SQLite, diagnóstico e replay. Treino offline e stamina **não testados** |
 
 ## Testado (`python -m pytest`)
 
-A revisão de runtime acrescenta regressões de concorrência, foco, limites de erros, JSON
-completo e atividade da captura. A execução local após a revisão passa **81 testes**.
+A suíte cobre concorrência, foco, limites de erros, JSON, atividade da captura e os recursos
+da 0.2.0. Resultados da validação desta versão estão descritos em [AUTONOMIA.md](AUTONOMIA.md).
+
+- Planejador: retorno antecipado por consumo medido, ausência de aprendizado em observação/cidade,
+  perda recente de vida e reserva de mana para cura.
+- Memória: persistência, isolamento por perfil/modo, retenção limitada de incidentes e ajuste
+  limitado de desempate de alvos.
+- Navegação: A* com obstáculo, destino desconhecido, limite de busca e desvio integrado à rota.
+- Visão/entrada: glifos numéricos, slots desconhecidos, preço/quantidade incorretos, orçamento,
+  arraste de pilha inteira/parcial e cancelamento com liberação do mouse.
+- Recuperação: NPC temporariamente silencioso, limite com silêncio permanente, transação incerta
+  sem reenvio e pausa quando o inventário deixa de ser confiável.
+- Gravação/replay: conversão de snapshots, limite de frames e reprodução sem entrada física.
 
 - Parada entre a checagem de foco e o envio: não envia o comando.
 - Parada durante combinação de teclas ou digitação: cancela o restante e libera modificadores.
@@ -77,11 +88,11 @@ resultados de métricas (exp/h, lucro/h, consumo) servem apenas para validar a l
 3. **Posição absoluta**: não é lida da tela. Navegação, combate posicional, loot e comércio no
    cliente real exigem a fonte JSON ou um leitor novo (ex.: minimapa), a ser validado. Para
    atacar via JSON, a criatura precisa informar `battle_row` (linha visível, começando em zero).
-4. **Comandos sem suporte no backend real**: `MOVE_ITEM` (loot/depósito), `TRADE_BUY`/`TRADE_SELL`,
-   `CLOSE_WINDOW` e `LOGOUT` sem hotkey. O árbitro marca esses comandos como "não suportado" e os
-   procedimentos falham com segurança.
-5. **Mensagens/NPC na tela**: não são lidas, então o diálogo com NPC não pode ser confirmado no
-   modo real.
+4. **Comandos de interface**: `MOVE_ITEM`, `TRADE_BUY`, `TRADE_SELL`, `CLOSE_WINDOW`, `STOP_ATTACK`
+   e `LOGOUT` têm suporte condicionado à calibração/hotkey. Precisam ser conferidos no cliente.
+   Não há navegação automática por recipientes fechados ou listas de itens fora da tela.
+5. **Mensagens/NPC na tela**: templates reconhecem somente respostas previamente calibradas.
+   Texto livre exige outra fonte de estado; ofertas e seleção dependem dos recortes reais.
 6. **Teclado/mouse/foco**: testados só com controladores falsos. É preciso conferir o mapeamento
    de teclas (F-keys, combinações), o chat (`say_open_key`), o clique na battle list e no minimapa,
    e o foco em Windows, Linux (xdotool) e macOS.

@@ -136,16 +136,27 @@ class Corpse:
 
 
 @dataclass(frozen=True)
+class ItemSlot:
+    index: int
+    item: str
+    count: int
+
+    def to_dict(self):
+        return {"index": self.index, "item": self.item, "count": self.count}
+
+
+@dataclass(frozen=True)
 class ContainerView:
     """Conteúdo de um recipiente aberto (mochila, corpo, depósito)."""
     ref: str
     kind: str             # "backpack" | "corpse" | "depot"
     items: tuple          # tuple[(item, count)]
     capacity_slots: Optional[int] = None
+    slots: tuple = ()       # ItemSlot, required by calibrated desktop drag/drop
 
     def to_dict(self) -> dict:
         return {"ref": self.ref, "kind": self.kind, "items": [list(i) for i in self.items],
-                "capacity_slots": self.capacity_slots}
+                "capacity_slots": self.capacity_slots, "slots": [s.to_dict() for s in self.slots]}
 
 
 @dataclass(frozen=True)
@@ -239,4 +250,5 @@ class Snapshot:
         d["ts"] = self.ts
         d["hp_pct"] = self.hp_pct()
         d["mana_pct"] = self.mana_pct()
+        d["extra"] = self.extra
         return d

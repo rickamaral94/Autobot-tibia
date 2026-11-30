@@ -21,7 +21,7 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from ..core.types import (Clock, Connection, ContainerView, Corpse, Creature, NpcWindow,
+from ..core.types import (Clock, Connection, ContainerView, Corpse, Creature, ItemSlot, NpcWindow,
                           Obs, Position, Snapshot)
 from .calibration import Calibration, battle_rows, game_view_bars, load_png, match_template, read_bar
 from .state import StateFrame
@@ -61,6 +61,7 @@ class ScreenPerception:
         self.last_ms = 0.0
         self._live_digest = None
         self._live_changed_at = None
+        self._active_messages = set()
 
     def _tpl(self, file: str) -> Optional[np.ndarray]:
         if file not in self._tpl_cache:
@@ -157,6 +158,8 @@ class ScreenPerception:
         s.extra["players_detectable"] = False
         s.npc_window = Obs.unknown(now, src)
         s.messages = Obs([], 0.5, now, src, "mensagens não lidas da tela")
+        from .vision_state import enrich_snapshot
+        enrich_snapshot(self, img, s, now)
         return s
 
     def read(self) -> Snapshot:
@@ -173,7 +176,7 @@ class FileStatePerception:
 
     source = "arquivo"
 
-    def __init__(self, path, clock: Clock, max_age_s: float = 1.0, confidence: float = 0.95):
+    def __init__(self, path, clock: Clock, max_age_s: float = 1.0, confidence: float = 0.98):
         self.path = Path(path)
         self.clock = clock
         self.max_age = max_age_s
@@ -212,7 +215,8 @@ class FileStatePerception:
         if data.corpses is not None:
             s.corpses = o([Corpse(c.ref, Position.of(c.pos), observed_at) for c in data.corpses])
         if data.open_containers is not None:
-            s.open_containers = o([ContainerView(c.ref, c.kind, tuple(c.items), c.capacity_slots)
+            s.open_containers = o([ContainerView(c.ref, c.kind, tuple(c.items), c.capacity_slots,
+                                                tuple(ItemSlot(sl.index, sl.item, sl.count) for sl in c.slots))
                                    for c in data.open_containers])
         if data.npc_window is not None:
             w = data.npc_window
@@ -224,6 +228,10 @@ class FileStatePerception:
             self._last_messages_ts = data.wall_ts
         s.ui_ok = o(data.ui_ok if data.ui_ok is not None else True)
         s.extra["players_detectable"] = data.players_detectable and data.creatures is not None
+        if data.walkable_tiles is not None:
+            s.extra["walkable_tiles"] = data.walkable_tiles
+        if data.blocked_tiles is not None:
+            s.extra["blocked_tiles"] = data.blocked_tiles
         return s
 
 

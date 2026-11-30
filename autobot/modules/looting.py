@@ -8,6 +8,7 @@ from ..core.commands import Command, Kind, Priority
 from ..core.proc import Proc, ProcFail, send, wait_until
 from ..core.types import Corpse
 from .navigation import walk_to
+from .inventory import movement_confirmed
 
 
 class Looting:
@@ -65,6 +66,8 @@ class Looting:
             if match is None:
                 continue   # corpo que não sabemos de onde veio: ignorar
             self.kills += 1
+            if getattr(ctx, "planner", None) and not ctx.arbiter.observe:
+                ctx.planner.killed(match[1])
             ctx.bb.last_kill_t = now
             ctx.bb.kills.append((now, corpse.pos, match[1]))
             rule = ctx.profile.targeting.creatures.get(match[1] or "")
@@ -131,6 +134,9 @@ class Looting:
                     if not ok:
                         continue
                     n = self._fit(item, count)
+                    if cont.slots:
+                        slot_count = max((s.count for s in cont.slots if s.item == item), default=0)
+                        n = min(n, slot_count)
                     if n <= 0:
                         ctx.bb.flags["cap_full"] = True
                         ctx.once("cap_full", f"Capacidade insuficiente para {item}; "
@@ -145,16 +151,8 @@ class Looting:
                 attempts[item] = attempts.get(item, 0) + 1
                 dst = L.containers.get(item, "backpack")
 
-                def moved(base, cur, item=item):
-                    def cnt(snap):
-                        for c in snap.open_containers.value or []:
-                            if c.ref == cref:
-                                return dict(c.items).get(item, 0)
-                        return None
-                    b, c = cnt(base), cnt(cur)
-                    if b is not None and (c is None or c < b):
-                        return True
-                    return None
+                def moved(base, cur, item=item, n=n, dst=dst):
+                    return movement_confirmed(ctx, base, cur, cref, dst, item, n)
                 res = yield from send(ctx, Command(
                     Kind.MOVE_ITEM, Priority.LOOT, self.SOURCE, f"coletar {n}x {item}",
                     payload={"item": item, "count": n, "src": cref, "dst": dst},
@@ -163,7 +161,7 @@ class Looting:
                     self.picked[item] = self.picked.get(item, 0) + n
                     ctx.log.emit(ctx.now(), "loot", f"Coletado {n}x {item}")
             yield from send(ctx, Command(Kind.CLOSE_WINDOW, Priority.LOOT, self.SOURCE,
-                                         "fechar corpo"))
+                                         "fechar corpo", payload={"ref": cref}))
         finally:
             ctx.bb.loot_queue.pop(corpse.ref, None)
             ctx.bb.looted.add(corpse.ref)
@@ -180,7 +178,7 @@ class Looting:
         if item in ctx.profile.loot.protected:
             free = cap   # item protegido pode usar a margem, mas nunca forçar descarte
         if w is None:
-            return 1 if free > 0 else 0
+            return 0
         return max(0, min(count, int(math.floor(free / w))))
 
 
@@ -193,6 +191,8 @@ def loot_proc(ctx, looting: Looting) -> Proc:
         try:
             yield from looting.loot_corpse(corpse)
         except ProcFail as f:
+            if f.critical:
+                raise
             ctx.log.emit(ctx.now(), "loot", f"Corpo {corpse.ref} abandonado: {f.reason}",
                          level="aviso")
         yield None

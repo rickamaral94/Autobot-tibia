@@ -15,6 +15,8 @@ from typing import Callable, Optional
 
 from ..core.commands import Command, InputBackend, InputCancelled, InputFocusLost, Kind
 from ..core.types import Snapshot
+from ..perception.calibration import load_png, match_template
+from ..perception.vision_state import read_number
 
 
 # ---------------------------------------------------------------------------
@@ -86,13 +88,16 @@ class DesktopInput(InputBackend):
     name = "teclado_mouse"
 
     def __init__(self, calib, focus: FocusGuard, automation_allowed: bool = False,
-                 controller_factory=None):
+                 controller_factory=None, capture=None, protected_items=()):
         # Legacy metadata only; client selection is controlled by calibration/focus.
         self.calib = calib
         self.focus = focus
         self._kb = None
         self._mouse = None
         self._factory = controller_factory
+        self.capture = capture
+        self.protected_items = set(protected_items)
+        self._templates = {}
 
     def _ensure(self):
         if self._kb is None:
@@ -112,7 +117,20 @@ class DesktopInput(InputBackend):
             return c.minimap is not None
         if kind == Kind.USE_AT:
             return c.game_view is not None
-        return False   # MOVE_ITEM, TRADE_*, LOGOUT, CLOSE_WINDOW: pendentes de validação
+        if kind == Kind.MOVE_ITEM:
+            return bool(c.container_grids) and self.capture is not None
+        if kind == Kind.TRADE_BUY:
+            return c.trade_buy is not None and self.capture is not None
+        if kind == Kind.TRADE_SELL:
+            return c.trade_sell is not None and self.capture is not None
+        if kind == Kind.CLOSE_WINDOW:
+            return self.capture is not None and (c.trade_close is not None or
+                any(grid.close is not None for grid in c.container_grids.values()))
+        if kind == Kind.LOGOUT:
+            return bool(c.input.logout_key)
+        if kind == Kind.STOP_ATTACK:
+            return bool(c.input.stop_attack_key)
+        return False
 
     def is_target_focused(self) -> bool:
         return self.focus.focused(fresh=True)
@@ -161,6 +179,8 @@ class DesktopInput(InputBackend):
                 self._kb.release(obj)
 
     def click(self, x: int, y: int, button: str = "left") -> None:
+        if not (0 <= x < self.calib.resolution[0] and 0 <= y < self.calib.resolution[1]):
+            raise ValueError("clique fora da captura calibrada")
         self._ensure()
         off = self.calib.capture_region
         ox, oy = (off.x, off.y) if off else (0, 0)
@@ -173,6 +193,136 @@ class DesktopInput(InputBackend):
             return
         from pynput import mouse
         self._mouse.click(mouse.Button.left if button == "left" else mouse.Button.right)
+
+    def _tpl(self, file):
+        if file not in self._templates:
+            path = self.calib.base_dir() / file
+            self._templates[file] = load_png(path) if path.exists() else None
+        return self._templates[file]
+
+    def _image(self):
+        self._check_input()
+        if self.capture is None:
+            raise ValueError("comando exige captura para confirmar a interface")
+        image = self.capture()
+        if list(image.shape[1::-1]) != self.calib.resolution:
+            raise ValueError("resolução mudou durante a operação")
+        return image
+
+    def _guard(self, cfg, image=None):
+        image = self._image() if image is None else image
+        tpl = self._tpl(cfg.file)
+        if tpl is None or match_template(image, tpl, cfg.region)[0] < cfg.threshold:
+            raise ValueError("interface esperada não confirmada pelo template")
+        return image
+
+    def _set_quantity(self, point, count):
+        self.click(point.x, point.y)
+        self.press("ctrl+a")
+        for char in str(count):
+            self._check_input()
+            self._kb.type(char)
+        self._wait(self.calib.input.ui_settle_s)
+
+    def _trade(self, cmd, snapshot):
+        p = cmd.payload
+        cfg = self.calib.trade_buy if cmd.kind == Kind.TRADE_BUY else self.calib.trade_sell
+        count, item, expected = p.get("count"), p.get("item"), p.get("unit_price")
+        if not isinstance(count, int) or count <= 0 or not isinstance(expected, int) or expected <= 0:
+            raise ValueError("quantidade/preço de comércio inválidos")
+        if item in self.protected_items and cmd.kind == Kind.TRADE_SELL:
+            raise ValueError("venda de item protegido recusada")
+        w = snapshot.npc_window
+        if not w.known or w.value.kind != "trade":
+            raise ValueError("janela de comércio desconhecida")
+        offers = {row[0]: row[1 if cmd.kind == Kind.TRADE_BUY else 2] for row in w.value.offers}
+        if offers.get(item) != expected or cfg is None or item not in cfg.items:
+            raise ValueError("item/preço não corresponde à oferta observada ou à calibração")
+        if cmd.kind == Kind.TRADE_BUY and (p.get("max_total") is None or count*expected > p["max_total"]):
+            raise ValueError("compra fora do orçamento informado")
+        self._guard(cfg.anchor)
+        if cfg.tab:
+            self.click(cfg.tab.x, cfg.tab.y)
+            self._wait(self.calib.input.ui_settle_s)
+        binding = cfg.items[item]
+        self.click(binding.select.x, binding.select.y)
+        self._wait(self.calib.input.ui_settle_s)
+        self._set_quantity(cfg.quantity, count)
+        image = self._guard(cfg.anchor)
+        self._guard(binding.selected, image)
+        price, _ = read_number(image, binding.price, self._tpl)
+        quantity, _ = read_number(image, cfg.quantity_readback, self._tpl)
+        if price != expected or quantity != count:
+            raise ValueError("preço/quantidade na tela diverge; confirmação cancelada")
+        self.click(cfg.confirm.x, cfg.confirm.y)
+
+    def _container(self, ref, snapshot):
+        if not snapshot.open_containers.known:
+            raise ValueError("recipientes desconhecidos")
+        view = next((c for c in snapshot.open_containers.value if c.ref == ref), None)
+        if view is None:
+            raise ValueError(f"recipiente {ref} não está aberto")
+        grid = self.calib.container_grids.get(ref) or self.calib.container_grids.get(view.kind)
+        if grid is None:
+            raise ValueError(f"grade de {ref} não calibrada")
+        return view, grid
+
+    def _move_item(self, p, snapshot):
+        source, sg = self._container(p["src"], snapshot)
+        dest, dg = self._container(p["dst"], snapshot)
+        item, count = p["item"], p["count"]
+        if source.ref == dest.ref or dest.kind not in ("backpack", "depot"):
+            raise ValueError("destino de movimento inválido")
+        if source.kind != "corpse" and item in self.protected_items:
+            raise ValueError("movimento de item protegido recusado")
+        slot = next((s for s in source.slots if s.item == item and s.count >= count), None)
+        if not isinstance(count, int) or count <= 0 or slot is None:
+            raise ValueError("slot/quantidade de origem não confirmados")
+        if sum(s.count for s in source.slots) != sum(n for _, n in source.items):
+            raise ValueError("slots da origem incompletos")
+        if dest.capacity_slots is None or dest.capacity_slots > dg.rows*dg.columns:
+            raise ValueError("capacidade visível do destino desconhecida ou fora da grade")
+        occupied = {s.index for s in dest.slots}
+        if sum(s.count for s in dest.slots) != sum(n for _, n in dest.items):
+            raise ValueError("slots do destino incompletos")
+        free = next((i for i in range(dest.capacity_slots) if i not in occupied), None)
+        if free is None:
+            raise ValueError("nenhum slot livre confirmado")
+        a, b = sg.center(slot.index), dg.center(free)
+        needs_quantity = sg.quantity_dialog == "always" or \
+            (sg.quantity_dialog == "partial" and count != slot.count)
+        dialog = self.calib.quantity_dialog
+        if needs_quantity and dialog is None:
+            raise ValueError("divisão de pilha exige diálogo de quantidade calibrado")
+        image = self._guard(sg.anchor)
+        self._guard(dg.anchor, image)
+        self._ensure()
+        off = self.calib.capture_region
+        ox, oy = (off.x, off.y) if off else (0, 0)
+        button = "left"
+        if not self._factory:
+            from pynput import mouse
+            button = mouse.Button.left
+        self._check_input()
+        self._mouse.position = (ox+a.x, oy+a.y)
+        self._mouse.press(button)
+        try:
+            self._wait(self.calib.input.ui_settle_s)
+            self._check_input()
+            self._mouse.position = (ox+b.x, oy+b.y)
+            self._wait(self.calib.input.ui_settle_s)
+            self._check_input()
+        finally:
+            self._mouse.release(button)
+        if needs_quantity:
+            self._wait(self.calib.input.ui_settle_s)
+            self._guard(dialog.anchor)
+            self._set_quantity(dialog.field, count)
+            image = self._guard(dialog.anchor)
+            quantity, _ = read_number(image, dialog.readback, self._tpl)
+            if quantity != count:
+                raise ValueError("quantidade da pilha não confirmada; operação interrompida")
+            self.click(dialog.confirm.x, dialog.confirm.y)
 
     # --- comandos -----------------------------------------------------
     def send(self, cmd: Command, snapshot: Snapshot) -> None:
@@ -233,6 +383,32 @@ class DesktopInput(InputBackend):
                         and gv.region.y <= y < gv.region.y + gv.region.h):
                     raise ValueError("destino fora da tela de jogo")
                 self.click(int(x), int(y), button="right")
+        elif cmd.kind in (Kind.TRADE_BUY, Kind.TRADE_SELL):
+            self._trade(cmd, snapshot)
+        elif cmd.kind == Kind.MOVE_ITEM:
+            self._move_item(p, snapshot)
+        elif cmd.kind == Kind.CLOSE_WINDOW:
+            ref = p.get("ref")
+            if ref == "trade":
+                if not snapshot.npc_window.known or snapshot.npc_window.value.kind != "trade":
+                    raise ValueError("comércio não está aberto")
+                cfg = self.calib.trade_buy or self.calib.trade_sell
+                if cfg is None or self.calib.trade_close is None:
+                    raise ValueError("fechamento de comércio não calibrado")
+                self._guard(cfg.anchor)
+                point = self.calib.trade_close
+            else:
+                _, grid = self._container(ref, snapshot)
+                self._guard(grid.anchor)
+                point = grid.close
+            if point is None:
+                raise ValueError("botão de fechar não calibrado")
+            self.click(point.x, point.y)
+        elif cmd.kind in (Kind.LOGOUT, Kind.STOP_ATTACK):
+            key = c.input.logout_key if cmd.kind == Kind.LOGOUT else c.input.stop_attack_key
+            if not key:
+                raise ValueError("hotkey não calibrada")
+            self.press(key)
         else:
             raise ValueError(f"comando {cmd.kind} não suportado")
 

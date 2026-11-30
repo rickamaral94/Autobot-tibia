@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 Count = Annotated[int, Field(ge=0)]
 Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -36,6 +36,29 @@ class ContainerState(Record):
     kind: Literal["backpack", "corpse", "depot"]
     items: list[tuple[str, Count]] = Field(default_factory=list)
     capacity_slots: Optional[Count] = None
+    slots: list["SlotState"] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def consistent_slots(self):
+        if self.slots:
+            from collections import Counter
+            if len({s.index for s in self.slots}) != len(self.slots):
+                raise ValueError("índice de slot duplicado")
+            if self.capacity_slots is not None and any(s.index >= self.capacity_slots for s in self.slots):
+                raise ValueError("slot fora da capacidade do recipiente")
+            totals = Counter()
+            for s in self.slots:
+                totals[s.item] += s.count
+            if self.items and dict(self.items) != dict(totals):
+                raise ValueError("quantidade agregada diverge dos slots")
+            self.items = list(totals.items())
+        return self
+
+
+class SlotState(Record):
+    index: Count
+    item: str
+    count: Annotated[int, Field(gt=0)]
 
 
 class NpcState(Record):
@@ -74,3 +97,5 @@ class StateFrame(Record):
     npc_window: Optional[NpcState | Literal["none", "dialogue", "trade", "depot"]] = None
     players_detectable: StrictBool = False
     messages: Optional[list[str]] = None
+    walkable_tiles: Optional[list[Tile]] = None
+    blocked_tiles: Optional[list[Tile]] = None

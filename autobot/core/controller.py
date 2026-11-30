@@ -17,12 +17,15 @@ from ..modules.healing import Healing
 from ..modules.looting import Looting, loot_proc
 from ..modules.navigation import RouteRunner, follow_route
 from ..modules.support import Metrics, Rest, Training
+from ..modules.planner import Planner
 from ..modules.trade import travel_to, buy_proc, deposit_proc, depositable, plan_purchase, sell_proc, sellable
 from ..perception.validator import PerceptionValidator
 from .arbiter import Arbiter
 from .commands import Command, InputBackend, Kind, Priority
 from .context import Ctx
 from .eventlog import EventLog
+from .memory import SessionMemory
+from .diagnostics import Diagnostics
 from .proc import ProcRunner
 from .types import Clock, Connection
 
@@ -56,7 +59,7 @@ def serialized(method):
 
 class Controller:
     def __init__(self, bundle: Bundle, perception, backend: InputBackend, clock: Clock,
-                 log: Optional[EventLog] = None, observe: bool = False):
+                 log: Optional[EventLog] = None, observe: bool = False, memory=None):
         self._control_lock = threading.RLock()
         self.bundle = bundle
         self.perception = perception
@@ -78,6 +81,10 @@ class Controller:
         self.training = Training(self.ctx)
         self.metrics = Metrics(self.ctx)
         self.ctx.metrics = self.metrics
+        self.memory = memory if memory is not None else SessionMemory(limit=p.autonomy.incidents_limit)
+        self.planner = Planner(self.ctx, self.memory)
+        self.ctx.planner = self.planner
+        self.diagnostics = Diagnostics(self.ctx, self.memory)
         self.state = State.PAUSADO
         self.state_since = clock.now()
         self.reason = "aguardando início"
@@ -150,6 +157,9 @@ class Controller:
                 self.rest.reset()
             if new == State.EMERGENCIA:
                 self.metrics.emergencies += 1
+            if new == State.ENCERRADO:
+                self.planner.flush()
+                self.memory.finish({"reason": reason, "metrics": self.metrics.per_hour()})
         self.reason = reason
 
     def _pause(self, kind: str, reason: str) -> None:
@@ -196,6 +206,9 @@ class Controller:
             return f"capacidade {snap.capacity.value} < {p.capacity.return_below}"
         if ctx.bb.flags.get("cap_full"):
             return "capacidade insuficiente para loot"
+        predicted = self.planner.decision.get("return_reason")
+        if predicted:
+            return predicted
         if p.session.stop_on_player_seen and snap.players():
             return "jogador avistado (configuração stop_on_player_seen)"
         if ctx.bb.hunt_started_t is not None:
@@ -246,6 +259,10 @@ class Controller:
         snap = self.perception.read()
         health = self.validator.check(snap, now)
         self.ctx.update(snap, health)
+        self.ctx.bb.flags["state"] = self.state.value
+        if self.started and self.state not in (State.PAUSADO, State.ENCERRADO):
+            self.planner.update(self.state.value, observe=self.observe)
+            self.planner.evaluate()
         if snap.messages.known:
             for m in snap.messages.value:
                 self.ctx.messages.append((now, m))
@@ -270,6 +287,7 @@ class Controller:
         if self.state in (State.PAUSADO, State.ENCERRADO):
             self.arbiter.discard_proposals()
         results = self.arbiter.step(snap)
+        self.diagnostics.observe(results, observe=self.observe)
         sent = [c.describe() for c, o in results if o.value in ("enviado", "observacao")]
         if sent:
             self.last_decision = {"t": round(now, 2), "estado": self.state.value,
@@ -306,7 +324,8 @@ class Controller:
                 return True
             return False
         # percepção inconsistente
-        groups = ("ui", "vitals") if p.session.mode == "manutencao" else ("ui", "vitals", "position")
+        groups = ("ui", "vitals") if p.session.mode == "manutencao" else \
+            ("ui", "vitals", "position", "creatures", "inventory")
         if not health.is_ok(*groups):
             self._pause("percepcao", f"leitura inconsistente: {health.why(*groups)}")
             return False
@@ -326,6 +345,8 @@ class Controller:
             cause = f"inimigos demais ({risk.near} perto, perigo {risk.danger_sum})"
         elif risk.avoid:
             cause = f"criatura a evitar: {', '.join(risk.avoid)}"
+        elif self.planner.decision.get("retreat"):
+            cause = "planejador: perda recente de vida acima da margem de sobrevivência"
         if cause and self.state != State.EMERGENCIA and self.state != State.ENCERRADO:
             self.prev_hunt_state = self.state
             self.emergency_cause = cause
@@ -470,6 +491,9 @@ class Controller:
             return
         runner = self._run_proc(lambda: loot_proc(ctx, self.looting), "loot")
         if runner.done:
+            if runner.failed and runner.failed.critical:
+                self._pause("critico", runner.failed.reason)
+                return
             if self.hunt_runner:
                 self.hunt_runner.reset_progress()
             self._go(State.CACAR, "coleta concluída")
@@ -485,6 +509,12 @@ class Controller:
             f = runner.failed
             n = ctx.bb.town_failures.get(name, 0) + 1
             ctx.bb.town_failures[name] = n
+            if f.code == "npc_timeout" and not f.critical and \
+                    n <= ctx.profile.autonomy.npc_recovery_attempts:
+                self.log.emit(ctx.now(), "recuperacao", f"NPC sem resposta; reaproximando e reabrindo "
+                              f"diálogo ({n}/{ctx.profile.autonomy.npc_recovery_attempts})")
+                self._go(State.PREPARAR, "recuperação limitada de diálogo do NPC")
+                return
             ctx.bb.town_done.add(name)
             if f.critical or n >= 2:
                 self._pause("critico", f"{name} falhou: {f.reason}")
@@ -493,6 +523,7 @@ class Controller:
             self._go(State.PREPARAR, f"{name} falhou ({f.reason}); reavaliando")
             return
         ctx.bb.town_done.add(name)
+        ctx.bb.town_failures.pop(name, None)
         self._go(State.PREPARAR, f"{name} concluído")
 
     def _h_reabastecer(self) -> None:
@@ -583,7 +614,7 @@ class Controller:
         hp = ctx.hp_pct()
         risk = self.combat.assess()
         hp_ok = hp is not None and hp >= v.hp_emergency_pct + v.emergency_exit_margin_pct
-        if hp_ok and not self.too_many and not risk.avoid:
+        if hp_ok and not self.too_many and not risk.avoid and not self.planner.decision.get("retreat"):
             nxt = self.prev_hunt_state
             if nxt in (State.EMERGENCIA, State.PAUSADO, State.ENCERRADO):
                 nxt = State.PREPARAR
@@ -591,7 +622,8 @@ class Controller:
                 nxt = State.RECUPERAR
             self._go(nxt, f"emergência resolvida (vida {hp:.0f}%, {risk.near} inimigos perto)")
             return
-        flee = (self.too_many or risk.avoid) and p.emergency.flee_to_town and ctx.in_hunt_area()
+        flee = (self.too_many or risk.avoid or self.planner.decision.get("retreat")) \
+            and p.emergency.flee_to_town and ctx.in_hunt_area()
         if p.emergency.escape_hotkey and not ctx.bb.flags.get("escape_used"):
             ctx.bb.flags["escape_used"] = True
             self.arbiter.propose(Command(Kind.PRESS_KEY, Priority.EMERGENCY, "emergencia",
@@ -641,4 +673,7 @@ class Controller:
             "loot": dict(self.looting.picked),
             "abates": self.looting.kills,
             "gasto_sessao": ctx.bb.spent_session,
+            "planejamento": dict(self.planner.decision),
+            "diagnosticos": list(self.diagnostics.recent),
+            "aprendizado": self.planner.suggestions(),
         }

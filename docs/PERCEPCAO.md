@@ -16,15 +16,18 @@ Só marque `client.verified: true` depois de conferir as leituras e as hotkeys n
 | Fonte | O que fornece | Confiança |
 |---|---|---|
 | `ScreenPerception` (tela + calibração) | % de vida/mana; valores absolutos **estimados** se `vitals.hp_max/mana_max` estiverem configurados; interface reconhecida (âncora); tela de login (offline); diálogo de morte; condições por ícones (`pz`, `combate` e outros); linhas da battle list com % de vida e nome por template; barras de criaturas na tela de jogo (tiles relativos ao personagem) | Calculada por leitura (fração de pixels reconhecidos, continuidade da barra, correlação do template) |
-| `FileStatePerception` (JSON) | Campos do contrato validado em `autobot/perception/state.py`: vitais, posição, inventário, corpos, recipientes, banco, NPC/ofertas, cooldowns e outros | Fixa (0,95); preserva a idade original; arquivo antigo, inválido ou no futuro é desconhecido |
+| `FileStatePerception` (JSON) | Campos do contrato validado em `autobot/perception/state.py`: vitais, posição, inventário, corpos, recipientes, banco, NPC/ofertas, cooldowns e outros | Fixa (0,98); preserva a idade original; arquivo antigo, inválido ou no futuro é desconhecido |
 | `CompositePerception` | Descarta observações antigas, escolhe por confiança e recência; alertas confiáveis de interface inválida, morte e desconexão prevalecem | — |
 
-**Não lido da tela nesta versão** (fica *desconhecido*, nunca zero): posição absoluta,
-capacidade, inventário/quantidades, dinheiro, cooldowns, janelas de NPC/comércio, mensagens.
+**Sem leitores avançados calibrados**, ficam desconhecidos: posição absoluta,
+capacidade, inventário/quantidades, dinheiro, cooldowns, janelas de NPC/comércio e mensagens.
+Os novos leitores numéricos/grades cobrem números e recipientes visíveis, e templates cobrem
+janelas e respostas conhecidas. Cooldowns e localização não exibida pelo cliente dependem de
+outra fonte; não existe reconhecimento universal de coordenadas pelo minimapa.
 Sem posição, a navegação e o combate posicional ficam suspensos pelo validador. Sem inventário,
-o loot e o comércio ficam suspensos. A fonte JSON fornece estado, mas não implementa comandos
-de entrada ausentes: `MOVE_ITEM`, `TRADE_*` e `CLOSE_WINDOW` continuam sem suporte real.
-Veja [STATUS.md](STATUS.md).
+o loot e o comércio ficam suspensos. Desde a 0.2.0, números, grades de inventário e ofertas
+também podem ser lidos da tela com templates calibrados. Comandos de movimentação e comércio
+exigem seus próprios bindings e confirmação visual. Veja [CLIENTE-CALIBRADO.md](CLIENTE-CALIBRADO.md).
 
 Ataques em área ficam **bloqueados** sempre que a fonte escolhida para criaturas não distingue
 jogadores. A fonte de tela atual não os classifica; marcar `players_detectable: true` na
@@ -74,11 +77,13 @@ Na CLI: `python -m autobot calibrar --calibracao calibration/calibracao.yaml --i
   "conditions": ["pz"], "pz": true, "combat_lock": false,
   "creatures": [{"id": "123", "name": "nome", "is_player": false, "hp_pct": 100, "pos": [32001, 31000, 7], "battle_row": 0, "attacking_me": true}],
   "corpses": [{"ref": "c1", "pos": [32002, 31000, 7]}],
-  "open_containers": [{"ref": "backpack", "kind": "backpack", "items": [["gold", 100]]}],
+  "open_containers": [{"ref": "backpack", "kind": "backpack", "items": [["gold", 100]], "capacity_slots": 8, "slots": [{"index": 0, "item": "gold", "count": 100}]}],
   "npc_window": {"kind": "trade", "npc": "Nome do NPC", "offers": [["nome do item", 50, 10]]},
   "cooldowns": {"healing": 0.5},
   "players_detectable": true,
-  "messages": []
+  "messages": [],
+  "walkable_tiles": [[32000, 31000, 7], [32001, 31000, 7]],
+  "blocked_tiles": []
 }
 ```
 

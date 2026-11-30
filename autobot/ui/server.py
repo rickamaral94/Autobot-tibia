@@ -95,7 +95,7 @@ class PanelServer:
             h._send(200, app.ctrl.log.recent(n, cat))
         elif url.path == "/api/profile":
             p = app.profile_path
-            data = read_yaml(p)
+            data = app.bundle.profile.model_dump(mode="json")
             h._send(200, {"path": str(p), "yaml": p.read_text(encoding="utf-8"), "data": data,
                           "warnings": app.bundle.warnings,
                           "server_path": str(app.bundle.server_path),

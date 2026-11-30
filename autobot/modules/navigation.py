@@ -8,6 +8,7 @@ from ..config.models import Route, Waypoint
 from ..core.commands import Command, Kind, Priority
 from ..core.proc import Proc, ProcFail
 from ..core.types import Position
+from .pathfinding import find_path
 
 
 def _moved_closer(dest: Position):
@@ -41,6 +42,8 @@ class RouteRunner:
         self.reason = ""
         self.rng = random.Random(seed)
         self.laps = 0
+        self.started_at = ctx.now()
+        self._recorded = False
         self._reset_wp()
 
     # ------------------------------------------------------------------
@@ -93,6 +96,10 @@ class RouteRunner:
                 self.laps += 1
             else:
                 self.status = "done"
+                planner = getattr(self.ctx, "planner", None)
+                if planner and not self.ctx.arbiter.observe and not self._recorded:
+                    planner.memory.add("route", self.route.name, 1, self.ctx.now() - self.started_at)
+                    self._recorded = True
         self._reset_wp()
 
     def _fail(self, reason: str) -> None:
@@ -163,6 +170,22 @@ class RouteRunner:
         d = pos.dist(target)
         if wp.type == "walk" and d <= wp.tolerance:
             self._advance()
+            return None
+        known = ctx.profile.navigation.known_tiles or ctx.snap.extra.get("walkable_tiles", [])
+        if wp.type == "walk" and known:
+            occupied = [c.pos for c in (ctx.snap.creatures.value or []) if c.pos is not None]
+            forbidden = [Position.of(p) for p in known if ctx.in_danger_zone(Position.of(p), forbidden_only=True)]
+            blocked = [*occupied, *forbidden, *ctx.snap.extra.get("blocked_tiles", [])]
+            path = find_path(pos, target, known, blocked, wp.tolerance,
+                             ctx.profile.navigation.max_search_nodes)
+            if path is None:
+                self._fail("nenhum caminho no mapa conhecido (obstáculo ou destino desconhecido)")
+                return None
+            if self.issued_t is None or now - self.issued_t >= ctx.profile.navigation.tile_seconds:
+                self.issued_t = now
+                nxt = path[1] if len(path) > 1 else path[0]
+                return self._cmd(Kind.STEP, "replanejamento no mapa conhecido", dx=nxt.x-pos.x, dy=nxt.y-pos.y,
+                                 verify=_moved_closer(nxt), key=f"path:{self.source}")
             return None
         # progresso
         if self.best is None or d < self.best:

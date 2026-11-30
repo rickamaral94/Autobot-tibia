@@ -16,6 +16,7 @@ from ..core.commands import Command, Kind, Priority
 from ..core.proc import Proc, ProcFail, send, wait, wait_until
 from ..core.types import Position
 from .navigation import follow_route, walk_to
+from .inventory import move_items
 
 SRC = "comercio"
 
@@ -39,23 +40,26 @@ def _new_messages(ctx, since: int) -> list:
     return [m for _t, m in ctx.messages[since:]]
 
 
-def npc_say(ctx, line: str, npc: str = "", expect_reply: bool = True) -> Proc:
+def npc_say(ctx, line: str, npc: str = "", expect_reply: bool = True, transaction: bool = False) -> Proc:
     cfg = ctx.server.npc
     mark = len(ctx.messages)
     yield from send(ctx, Command(Kind.SAY, Priority.TRADE, SRC, f"falar com NPC: {line}",
-                                 payload={"text": line}))
+                                 payload={"text": line}, non_idempotent=transaction))
     if not expect_reply:
         return []
     def replied():
         return any((not npc or m.startswith(npc)) for m in _new_messages(ctx, mark))
-    yield from wait_until(ctx, replied, cfg.reply_timeout_s, f"NPC não respondeu a '{line}'")
+    try:
+        yield from wait_until(ctx, replied, cfg.reply_timeout_s, f"NPC não respondeu a '{line}'")
+    except ProcFail as failure:
+        raise ProcFail(failure.reason, critical=transaction, code="npc_timeout") from failure
     msgs = _new_messages(ctx, mark)
     low = " ".join(msgs).lower()
     for bad in cfg.unexpected_reply_keywords:
         if bad.lower() in low:
-            raise ProcFail(f"resposta inesperada do NPC: {msgs}")
+            raise ProcFail(f"resposta inesperada do NPC: {msgs}", critical=transaction, code="npc_reply")
     if cfg.expected_reply_keywords and not any(k.lower() in low for k in cfg.expected_reply_keywords):
-        raise ProcFail(f"resposta do NPC sem palavras esperadas: {msgs}")
+        raise ProcFail(f"resposta do NPC sem palavras esperadas: {msgs}", critical=transaction, code="npc_reply")
     return msgs
 
 
@@ -112,7 +116,7 @@ def plan_purchase(ctx, projected: Optional[dict] = None) -> tuple:
         if not rule.buy:
             continue
         info = s.items.get(item)
-        if info is None or info.buy_price is None:
+        if info is None or info.buy_price is None or info.buy_price <= 0:
             notes.append(f"{item}: preço de compra não configurado; não comprado")
             continue
         have = snap.supply(item) or 0
@@ -166,20 +170,30 @@ def buy_proc(ctx, plan: list) -> Proc:
                 ctx.log.alert(ctx.now(), f"Preço de {item} no NPC ({seen}) difere do configurado "
                               f"({price}); item não comprado")
                 continue
+            price = seen
+        remaining_budget = min(ctx.profile.trade.budget_per_operation - total,
+                               ctx.profile.trade.budget_per_session - ctx.bb.spent_session)
+        if not ctx.health.is_ok("inventory") or not ctx.snap.money.known or \
+                qty * price > min(remaining_budget, ctx.snap.money.value):
+            raise ProcFail("orçamento/dinheiro/inventário mudou antes da compra", critical=True)
+        weight = ctx.item_weight(item)
+        if weight is None or qty * weight > ctx.snap.capacity.value - ctx.profile.capacity.min_free:
+            raise ProcFail("capacidade/peso não confirmado antes da compra", critical=True)
         before_n = ctx.snap.supply(item) or 0
         before_m = ctx.snap.money.value
         if s.trade_method == "trade_window":
             yield from send(ctx, Command(Kind.TRADE_BUY, Priority.TRADE, SRC, f"comprar {qty}x {item}",
-                                         payload={"item": item, "count": qty}))
+                                         payload={"item": item, "count": qty, "unit_price": price,
+                                                  "max_total": remaining_budget}))
         else:
             if not s.dialogue_buy_template:
                 raise ProcFail("dialogue_buy_template não configurado")
-            yield from npc_say(ctx, s.dialogue_buy_template.format(count=qty, item=item), loc.shop_npc)
+            yield from npc_say(ctx, s.dialogue_buy_template.format(count=qty, item=item), loc.shop_npc, transaction=True)
             for line in s.dialogue_confirm:
-                yield from npc_say(ctx, line, loc.shop_npc)
+                yield from npc_say(ctx, line, loc.shop_npc, transaction=True)
         yield from wait_until(ctx, lambda: (ctx.snap.supply(item) or 0) != before_n
                               or ctx.snap.money.value != before_m, 3.0,
-                              f"compra de {item} sem efeito observado", critical=False)
+                              f"compra de {item} sem efeito observado", critical=True)
         yield from wait(ctx, 0.6)   # estabiliza a leitura
         got = (ctx.snap.supply(item) or 0) - before_n
         paid = before_m - ctx.snap.money.value
@@ -231,9 +245,9 @@ def sell_proc(ctx) -> Proc:
         before_n = ctx.snap.supply(item) or 0
         before_m = ctx.snap.money.value
         yield from send(ctx, Command(Kind.TRADE_SELL, Priority.TRADE, SRC, f"vender {n}x {item}",
-                                     payload={"item": item, "count": n}))
+                                     payload={"item": item, "count": n, "unit_price": off[1]}))
         yield from wait_until(ctx, lambda: (ctx.snap.supply(item) or 0) != before_n, 3.0,
-                              f"venda de {item} sem efeito observado")
+                              f"venda de {item} sem efeito observado", critical=True)
         yield from wait(ctx, 0.6)
         sold = before_n - (ctx.snap.supply(item) or 0)
         got = ctx.snap.money.value - before_m
@@ -241,7 +255,7 @@ def sell_proc(ctx) -> Proc:
         ctx.log.emit(ctx.now(), "comercio", f"Venda {item}: {sold}/{n}, recebido {got}")
         if sold != n or got != sold * off[1]:
             raise ProcFail(f"venda incompleta de {item}: {sold}/{n}, recebido {got}", critical=True)
-    yield from send(ctx, Command(Kind.CLOSE_WINDOW, Priority.TRADE, SRC, "fechar comércio"))
+    yield from send(ctx, Command(Kind.CLOSE_WINDOW, Priority.TRADE, SRC, "fechar comércio", payload={"ref": "trade"}))
     return earned
 
 
@@ -277,21 +291,15 @@ def deposit_proc(ctx) -> Proc:
             raise ProcFail("depósito não abriu")
         for item, n in items.items():
             before = ctx.snap.supply(item) or 0
-
-            def moved(base, cur, item=item, before=before):
-                return True if (cur.supply(item) or 0) < before else None
-            res = yield from send(ctx, Command(Kind.MOVE_ITEM, Priority.TRADE, SRC,
-                                               f"depositar {n}x {item}",
-                                               payload={"item": item, "count": n, "src": "backpack",
-                                                        "dst": "depot"},
-                                               verify=moved, verify_timeout=2.0,
-                                               key=f"deposito:{item}"))
+            yield from move_items(ctx, item, n, "backpack", "depot")
             yield from wait(ctx, 0.4)
             after = ctx.snap.supply(item) or 0
             if before - after != n:
                 raise ProcFail(f"depósito incompleto de {item}: {before - after}/{n}", critical=True)
+            if ctx.metrics is not None:
+                ctx.metrics.deposited_value += n * ctx.item_value(item)
             ctx.log.emit(ctx.now(), "comercio", f"Depositado {n}x {item}")
-        yield from send(ctx, Command(Kind.CLOSE_WINDOW, Priority.TRADE, SRC, "fechar depósito"))
+        yield from send(ctx, Command(Kind.CLOSE_WINDOW, Priority.TRADE, SRC, "fechar depósito", payload={"ref": "depot"}))
     if p.trade.deposit_gold:
         lines = ctx.server.npc.bank_deposit_all
         if not lines or not p.locations.bank:
@@ -304,10 +312,14 @@ def deposit_proc(ctx) -> Proc:
             for line in ctx.server.npc.greet:
                 yield from npc_say(ctx, line, p.locations.bank_npc)
             before_m, before_b = ctx.snap.money.value, ctx.snap.bank.value
+            if not ctx.snap.bank.known:
+                raise ProcFail("saldo bancário desconhecido antes do depósito", critical=True)
             for line in lines:
-                yield from npc_say(ctx, line, p.locations.bank_npc)
+                yield from npc_say(ctx, line, p.locations.bank_npc, transaction=True)
             yield from wait(ctx, 0.6)
             moved = before_m - ctx.snap.money.value
+            if moved != before_m or not ctx.snap.bank.known:
+                raise ProcFail("depósito bancário não confirmado", critical=True)
             if ctx.snap.bank.known and before_b is not None and ctx.snap.bank.value - before_b != moved:
                 raise ProcFail("depósito bancário divergente", critical=True)
             ctx.log.emit(ctx.now(), "comercio", f"Ouro depositado no banco: {moved}")

@@ -322,6 +322,31 @@ class EmergencyCfg(_M):
     flee_to_town: bool = True             # foge pela rota conhecida até a cidade
 
 
+class AutonomyCfg(_M):
+    enabled: bool = True
+    learning_min_seconds: float = Field(default=120, gt=0)
+    return_seconds: float = Field(default=120, ge=0)
+    return_margin_seconds: float = Field(default=60, ge=0)
+    consumption_margin: float = Field(default=1.25, ge=1, le=3)
+    risk_window_seconds: float = Field(default=10, ge=2, le=60)
+    retreat_below_survival_seconds: float = Field(default=5, ge=0, le=30)
+    emergency_mana_reserve: int = Field(default=0, ge=0)
+    adaptive_targeting: bool = False  # bounded tie-breaking; does not change risk limits
+    min_encounters: int = Field(default=5, ge=1)
+    memory_enabled: bool = True
+    incidents_limit: int = Field(default=100, ge=1, le=1000)
+    npc_recovery_attempts: int = Field(default=2, ge=0, le=5)
+    recording: bool = False           # opt-in snapshot/image recording, contains game data
+    max_recorded_frames: int = Field(default=10000, ge=1, le=100000)
+
+
+class NavigationCfg(_M):
+    # Only explicitly known walkable tiles may be used for autonomous replanning.
+    known_tiles: list[tuple[int, int, int]] = Field(default_factory=list)
+    max_search_nodes: int = Field(default=10000, ge=1, le=100000)
+    tile_seconds: float = Field(default=0.4, gt=0)
+
+
 class CharacterProfile(_M):
     name: str
     server: str                            # caminho do perfil do servidor
@@ -346,6 +371,8 @@ class CharacterProfile(_M):
     danger_zones: list[DangerZone] = Field(default_factory=list)
     safety: Safety = Field(default_factory=Safety)
     emergency: EmergencyCfg = Field(default_factory=EmergencyCfg)
+    autonomy: AutonomyCfg = Field(default_factory=AutonomyCfg)
+    navigation: NavigationCfg = Field(default_factory=NavigationCfg)
 
     @field_validator("name")
     @classmethod

@@ -102,6 +102,14 @@ def cmd_capturar(a):
     return 0
 
 
+def cmd_replay(a):
+    from .config.loader import load_bundle
+    from .core.recording import replay
+    result = replay(a.arquivo, load_bundle(a.perfil))
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="autobot", description="Robô modular (simulador + cliente real)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -136,6 +144,10 @@ def main(argv=None):
     s = sub.add_parser("capturar", help="salva uma captura de tela (PNG) para calibração")
     s.add_argument("--saida", default="captura.png")
     s.set_defaults(fn=cmd_capturar)
+    s = sub.add_parser("replay", help="reproduz observações gravadas sem enviar entrada ao sistema")
+    s.add_argument("--arquivo", required=True)
+    s.add_argument("--perfil", default=str(DEFAULT_PROFILE))
+    s.set_defaults(fn=cmd_replay)
     a = p.parse_args(argv)
     return a.fn(a) or 0
 

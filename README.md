@@ -4,6 +4,11 @@ Robô modular que controla um personagem no ciclo **preparar → ir à caça →
 vender → depositar → reabastecer → recuperar/treinar → descansar/encerrar**, com percepção,
 decisão e execução separadas, simulador para testes sem conta, e painel local em português.
 
+**Versão 0.2.0:** planejador de suprimentos/risco, memória SQLite por cliente/personagem,
+A* em mapa conhecido, diagnósticos e recuperação limitada de NPC, leitura calibrada de
+números/inventário, comandos de comércio/arraste e gravação/replay offline.
+Detalhes e limites: [AUTONOMIA.md](docs/AUTONOMIA.md) e [CLIENTE-CALIBRADO.md](docs/CLIENTE-CALIBRADO.md).
+
 > **Estado atual:** funcional e testado **no simulador**. A integração com o cliente real
 > (captura de tela + teclado/mouse) está implementada, mas **não foi validada em nenhum cliente
 > ou servidor**. Não use de forma autônoma antes de cumprir o roteiro de validação em
@@ -46,6 +51,7 @@ python -m autobot validar                  # valida perfil, servidor e rotas (pe
 python -m autobot simular --minutos 30     # sessão simulada sem interface + resumo e métricas
 python -m autobot painel                   # painel em http://127.0.0.1:8765 (simulador)
 python -m pytest                           # testes de lógica, painel e regressões
+python -m autobot replay --arquivo caminho/frames.jsonl  # investigação sem entrada física
 ```
 
 Opções do painel: `--velocidade 4` (acelera o simulador), `--perfil caminho.yaml`,
@@ -60,6 +66,9 @@ Opções do painel: `--velocidade 4` (acelera o simulador), `--perfil caminho.ya
 | Rotas | Editor de waypoints (andar, mudar de andar, usar, esperar, falar, NPC, rótulo), reordenação e gravador de rota |
 | Calibração | Captura ou carrega uma imagem, permite arrastar regiões, amostrar cores e recortar templates, testa a leitura e salva |
 | Registro | Histórico de observações, decisões, comandos e resultados, com filtro |
+
+O painel também mostra horizonte dos suprimentos, retorno com margem, diagnóstico de falhas,
+aprendizado de encontros e as ações que têm configuração de interface disponível.
 
 A tecla global de emergência (padrão `F12`, configurável em `safety.emergency_hotkey`) é
 registrada no modo real via `pynput`. Ela cancela a sequência de entrada, libera teclas

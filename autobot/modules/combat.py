@@ -97,6 +97,9 @@ class Combat:
                 continue
             score = rule.priority * 100 - d * 10 + (50 if c.attacking_me else 0) \
                 - (c.hp_pct or 100) * 0.1
+            planner = getattr(ctx, "planner", None)
+            if planner:
+                score += planner.target_bonus(c.name)
             out.append((score, c))
         out.sort(key=lambda x: -x[0])
         return out
@@ -161,7 +164,8 @@ class Combat:
         hp = ctx.hp_pct()
         if not rule.enabled:
             return "desativada"
-        if mana is None or mana < rule.min_mana:
+        reserve = ctx.profile.autonomy.emergency_mana_reserve
+        if mana is None or mana < max(rule.min_mana, (rule.mana_cost or 0) + reserve):
             return "mana insuficiente"
         if hp is None or hp < rule.min_hp_pct_to_use:
             return "vida baixa para atacar"
@@ -227,6 +231,9 @@ class Combat:
                 cur = None
         if cur is None:
             return out
+        if getattr(ctx, "planner", None) and not ctx.arbiter.observe and ctx.snap.target.known \
+                and ctx.snap.target.value == cur.ref:
+            ctx.planner.engage(cur)
         if ctx.snap.target.value != cur.ref:
             out.append(self._attack_cmd(cur, f"alvo {cur.name} ({cur.hp_pct}%) a {me.dist(cur.pos)} tiles"))
         d = me.dist(cur.pos)

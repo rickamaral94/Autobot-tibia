@@ -15,6 +15,7 @@ class Healing:
         self.inflight: dict = {}       # recurso -> (comando, instante)
         self.uses: dict = {}           # nome da regra -> contagem
         self.failures: dict = {}
+        self.failed_until: dict = {}
 
     # ------------------------------------------------------------------
     def _applicable(self, rule: HealRule) -> bool:
@@ -65,6 +66,7 @@ class Healing:
                 if cur and cur[0].id == cmd.id:
                     del self.inflight[resource]
                 if outcome == Outcome.FAILED:
+                    self.failed_until[rule.name] = self.ctx.now() + 3
                     self.failures[rule.name] = self.failures.get(rule.name, 0) + 1
                     self.ctx.once(f"healfail:{rule.name}", f"Cura '{rule.name}' não confirmada "
                                   f"(hotkey {rule.hotkey}). Verifique hotkey/cooldown/mana.", "aviso", 10)
@@ -96,6 +98,8 @@ class Healing:
             rules.sort(key=lambda r: (0 if r.emergency == emergency else 1))
             infl = self.inflight.get(resource)
             for rule in rules:
+                if self.failed_until.get(rule.name, -1e9) > ctx.now():
+                    continue
                 if infl is not None:
                     # evita redundância: com uma cura aguardando confirmação, só empilha
                     # ação de OUTRO grupo de cooldown e somente em emergência
@@ -104,6 +108,8 @@ class Healing:
                     if infl[0].cooldown_group == rule.cooldown_group:
                         continue
                 if rule.consumes:
+                    if not ctx.health.is_ok("inventory"):
+                        continue
                     cnt = snap.supply(rule.consumes)
                     if cnt is None:
                         continue
@@ -114,7 +120,7 @@ class Healing:
                                           f"'{rule.name}'")
                         continue
                 reserve = 0 if (emergency or rule.emergency) else rule.keep_mana_for_emergency
-                if rule.min_mana and mana < rule.min_mana + reserve:
+                if mana < max(rule.min_mana, rule.mana_cost or 0) + reserve:
                     continue
                 if ctx.arbiter.group_ready_in(rule.cooldown_group) > 0:
                     continue

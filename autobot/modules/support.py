@@ -42,6 +42,8 @@ class Rest:
         if not r.food_hotkey:
             return None
         if r.food_item:
+            if not ctx.health.is_ok("inventory"):
+                return None
             n = ctx.snap.supply(r.food_item)
             if not n:
                 ctx.once("no_food", f"Sem comida ({r.food_item})", "aviso", 60)
@@ -200,6 +202,7 @@ class Metrics:
         self._last_t: Optional[float] = None
         self.last_exp: Optional[int] = None
         self.last_wealth: Optional[float] = None
+        self.deposited_value = 0
 
     def wealth(self) -> Optional[float]:
         s = self.ctx.snap
@@ -208,7 +211,7 @@ class Metrics:
         total = s.money.value + (s.bank.value or 0 if s.bank.known else 0)
         for item, n in s.supplies.value.items():
             total += n * self.ctx.item_value(item)
-        return total
+        return total + self.deposited_value
 
     def update(self, state: str) -> None:
         ctx = self.ctx

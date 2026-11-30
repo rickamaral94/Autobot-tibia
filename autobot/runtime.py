@@ -39,10 +39,11 @@ class BotRuntime:
     externas (painel) passam pelo lock para evitar condições de corrida."""
 
     def __init__(self, controller, tick_s: float = 0.1, before_tick: Optional[Callable] = None,
-                 watchdog_timeout: float = 5.0):
+                 watchdog_timeout: float = 5.0, after_tick: Optional[Callable] = None):
         self.ctrl = controller
         self.tick_s = tick_s
         self.before_tick = before_tick
+        self.after_tick = after_tick
         self.lock = threading.RLock()
         self.watchdog = Watchdog(controller, timeout=watchdog_timeout)
         self._stop = threading.Event()
@@ -78,6 +79,8 @@ class BotRuntime:
                     if self.before_tick:
                         self.before_tick()
                     self.ctrl.tick()
+                    if self.after_tick:
+                        self.after_tick()
                 self.watchdog.heartbeat()
             except Exception as exc:   # falha no laço = parada segura
                 self.error = repr(exc)

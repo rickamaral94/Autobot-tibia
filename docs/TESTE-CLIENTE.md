@@ -42,7 +42,8 @@ Se houver um produtor JSON de estado, acrescente `--estado caminho/estado.json`.
 [contrato e exemplos](PERCEPCAO.md). O repositório contém o leitor, mas não um produtor universal
 para clientes de terceiros. O arquivo precisa ser atualizado pelo adaptador com dados reais.
 
-Navegação requer posição e minimapa calibrado; combate requer posição das criaturas e
-`battle_row` para cada alvo; cura por poção requer estoque conhecido. Loot, movimentação de
-itens e compra/venda ainda dependem de implementar os respectivos comandos no backend real.
-Nenhum desses recursos é habilitado apenas por remover o campo de autorização.
+Navegação requer posição e minimapa calibrado (ou mapa conhecido para caminhar por passos);
+combate requer posição das criaturas e `battle_row` para cada alvo; cura por poção requer
+estoque conhecido. Desde a 0.2.0, movimentação, compra/venda e fechamento têm implementação
+no backend real, condicionada à calibração e à confirmação dos dados na tela.
+Veja [CLIENTE-CALIBRADO.md](CLIENTE-CALIBRADO.md) e [AUTONOMIA.md](AUTONOMIA.md).

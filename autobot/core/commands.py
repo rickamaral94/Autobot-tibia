@@ -70,6 +70,7 @@ class Command:
     # enquanto o anterior aguarda confirmação, e acumulam falhas para o limitador.
     key: Optional[str] = None
     on_result: Optional[Callable[["Command", Outcome], None]] = None
+    non_idempotent: bool = False
     id: int = field(default_factory=lambda: next(_ids))
 
     def dedup_key(self) -> str:
@@ -87,7 +88,7 @@ class Command:
                 "source": self.source, "reason": self.reason,
                 "payload": {k: (v.to_dict() if hasattr(v, "to_dict") else v)
                             for k, v in self.payload.items()},
-                "cooldown_group": self.cooldown_group}
+                "cooldown_group": self.cooldown_group, "non_idempotent": self.non_idempotent}
 
 
 class InputBackend:
