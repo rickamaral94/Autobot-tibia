@@ -10,7 +10,10 @@ Os perfis são três arquivos YAML, editáveis no painel:
 - **Rotas** (`profiles/routes/*.yaml`): `to_hunt`, `to_town` e `hunt_loop`.
 
 Não existem valores universais. Os exemplos `sim_cavaleiro.yaml` (simulador) e `exemplo_real.yaml`
-(modelo para servidor real) trazem comentários explicando cada escolha.
+(modelo genérico para servidor real) trazem comentários explicando cada escolha.
+No modo real, o painel usa por padrão `tibia_oficial.yaml` e o servidor
+`tibia_oficial_base.yaml`, tomando a interface oficial como referência para os OTs.
+Controles e adaptação: [CLIENTE-OFICIAL.md](CLIENTE-OFICIAL.md).
 
 ## Vida e mana (`vitals`)
 

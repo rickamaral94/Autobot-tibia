@@ -9,12 +9,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PROFILE = ROOT / "profiles" / "characters" / "sim_cavaleiro.yaml"
+OFFICIAL_PROFILE = ROOT / "profiles" / "characters" / "tibia_oficial.yaml"
 
 
 def cmd_painel(a):
     from .app import BotApp
     from .ui.server import PanelServer
-    app = BotApp(a.perfil, mode=a.modo, calibration_path=a.calibracao, state_file=a.estado,
+    profile = a.perfil or (OFFICIAL_PROFILE if a.modo == "real" else DEFAULT_PROFILE)
+    app = BotApp(profile, mode=a.modo, calibration_path=a.calibracao, state_file=a.estado,
                  sim_speed=a.velocidade, seed=a.seed)
     srv = PanelServer(app, port=a.porta)
     url = f"http://127.0.0.1:{a.porta}/"
@@ -114,7 +116,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="autobot", description="Robô modular (simulador + cliente real)")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("painel", help="abre o painel de controle local")
-    s.add_argument("--perfil", default=str(DEFAULT_PROFILE))
+    s.add_argument("--perfil", help="perfil do personagem; padrão: Tibia oficial no modo real, simulador no modo sim")
     s.add_argument("--modo", choices=["sim", "real"], default="sim")
     s.add_argument("--calibracao")
     s.add_argument("--estado", help="arquivo JSON de estado (fonte externa opcional)")

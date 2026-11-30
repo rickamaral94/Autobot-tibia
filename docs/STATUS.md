@@ -15,6 +15,7 @@ em um cliente real.
 | E. Reabastecimento, comércio, depósito | Ciclo simulado e bindings de interface com leitura de seleção, preço e quantidade; sem teste em cliente real |
 | F. Treino, descanso, métricas | Inclui planejador de recursos/risco, memória SQLite, diagnóstico e replay. Treino offline e stamina **não testados** |
 | G. Equipamentos e fila de skills (0.3.0) | Busca conjunta do set, equipar/retirar com confirmação, modos defensivo/parado, treino de combate, magic, fishing e exercício. Testados em simulador e com imagens/entrada falsas; **sem teste no cliente real** |
+| H. Referência do cliente oficial (0.3.1) | Perfil padrão no modo real, calibração inicial e controles oficiais adaptáveis. Ctrl+clique e liberação de modificador testados com entrada falsa; cobertura de OTs **não medida** |
 
 ## Testado (`python -m pytest`)
 

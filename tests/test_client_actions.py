@@ -30,6 +30,41 @@ DIGITS = {"0": ["111", "101", "101", "101", "111"],
           "9": ["111", "101", "111", "001", "111"]}
 
 
+def test_official_use_at_holds_ctrl_during_left_click_and_releases(setup):
+    from autobot.config.client_presets import official_calibration
+    from autobot.core.types import Position
+    from autobot.perception.calibration import GameViewCfg
+    backend,s,image,kb,mouse,_=setup
+    backend.calib.input=official_calibration().input
+    backend.calib.game_view=GameViewCfg(region=Region(x=0,y=0,w=150,h=90),tiles_x=15,tiles_y=9,bar_colors=[])
+    s.position=Obs(Position(10,10,7),1,1)
+    during=[]
+    click=mouse.click
+    def observe_click(button):
+        during.extend(kb.events)
+        click(button)
+    mouse.click=observe_click
+    backend.send(Command(Kind.USE_AT,Priority.TRADE,"test","use",payload={"pos":Position(11,10,7)}),s)
+    assert during==[("down","Key.ctrl")]
+    assert mouse.clicks[-1][1]=="left"
+    assert kb.events[-1]==("up","Key.ctrl")
+
+
+def test_official_use_at_releases_ctrl_if_focus_is_lost(setup):
+    from autobot.core.commands import InputFocusLost
+    backend,_,_,kb,mouse,_=setup
+    backend.calib.input.use_at_button="left"
+    backend.calib.input.use_at_modifier="ctrl"
+    original=kb.press
+    def lose_focus(key):
+        original(key)
+        backend.focus.title_fn=lambda:"Browser"
+    kb.press=lose_focus
+    with pytest.raises(InputFocusLost):backend._use_click(10,10)
+    assert mouse.clicks==[]
+    assert kb.events[-1]==("up","Key.ctrl")
+
+
 class Mouse(FakeMouse):
     def __init__(self): super().__init__(); self.drags = []; self.on_press = None
     def press(self, button):

@@ -208,6 +208,22 @@ class DesktopInput(InputBackend):
             self._templates[file] = load_png(path) if path.exists() else None
         return self._templates[file]
 
+    def _use_click(self, x: int, y: int) -> None:
+        """Use an object with the configured controls; release modifiers on any interruption."""
+        cfg = self.calib.input
+        modifier = cfg.use_at_modifier
+        if modifier is None:
+            self.click(x, y, button=cfg.use_at_button)
+            return
+        self._ensure()
+        key = self._key_obj(modifier)
+        self._check_input()
+        try:
+            self._kb.press(key)
+            self.click(x, y, button=cfg.use_at_button)
+        finally:
+            self._kb.release(key)
+
     def _image(self):
         self._check_input()
         if self.capture is None:
@@ -447,7 +463,7 @@ class DesktopInput(InputBackend):
                 if not (gv.region.x <= x < gv.region.x + gv.region.w
                         and gv.region.y <= y < gv.region.y + gv.region.h):
                     raise ValueError("destino fora da tela de jogo")
-                self.click(int(x), int(y), button="right")
+                self._use_click(int(x), int(y))
         elif cmd.kind in (Kind.TRADE_BUY, Kind.TRADE_SELL):
             self._trade(cmd, snapshot)
         elif cmd.kind == Kind.MOVE_ITEM:

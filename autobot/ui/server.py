@@ -106,9 +106,15 @@ class PanelServer:
                 out[lname] = {"path": str(path), "route": read_yaml(path)}
             h._send(200, out)
         elif url.path == "/api/calibration":
+            from ..config.client_presets import official_calibration
             cp = app.calibration_path
             data = read_yaml(Path(cp)) if cp and Path(cp).exists() else None
-            h._send(200, {"path": cp, "data": data, "tem_imagem": self.screenshot is not None})
+            h._send(200, {"path": cp, "data": data,
+                         "default_data": official_calibration().model_dump(mode="json", exclude_none=True),
+                         "tem_imagem": self.screenshot is not None})
+        elif url.path == "/api/client-reference":
+            from ..config.client_presets import official_reference
+            h._send(200, official_reference())
         elif url.path == "/api/calibration/image":
             if self.screenshot is None:
                 h._send(404, {"erro": "nenhuma imagem"})

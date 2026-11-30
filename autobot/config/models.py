@@ -26,6 +26,7 @@ class ClientInfo(_M):
     version: Optional[str] = None
     server_name: Optional[str] = None
     verified: bool = False                # True somente após conferir no cliente real
+    interface_preset: Literal["custom", "tibia_official"] = "custom"
 
 
 SkillName = Literal["axe", "sword", "club", "distance", "shielding", "fishing", "magic", "fist"]

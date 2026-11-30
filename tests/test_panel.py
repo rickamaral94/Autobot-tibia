@@ -79,3 +79,13 @@ def test_equipment_and_training_panel_contract(panel):
     assert "equipamentos" in status and "treinamento" in status
     code,result=call(base+"/api/control",{"action":"training_start"},token=srv.token)
     assert code==400 and "treino" in result["erro"]
+
+
+def test_panel_official_reference_is_default_for_new_calibration(panel):
+    _,_,base=panel
+    code,reference=call(base+'/api/client-reference')
+    assert code==200 and reference['id']=='tibia_official'
+    _,calibration=call(base+'/api/calibration')
+    assert calibration['data'] is None
+    assert calibration['default_data']==reference['calibration']
+    assert reference['calibration']['input']['use_at_modifier']=='ctrl'

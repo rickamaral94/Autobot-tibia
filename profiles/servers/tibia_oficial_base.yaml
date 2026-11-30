@@ -1,0 +1,34 @@
+# REFERÊNCIA de interface do Tibia oficial, base para perfis de OTs.
+# A interface não define regras do servidor: preços, magias, itens e cooldowns
+# precisam ser conferidos para a versão e o personagem. Não contém dados fictícios.
+name: tibia_oficial_base
+automation_allowed: false        # campo informativo legado; não bloqueia execução
+client:
+  os: null                       # ex.: Windows 11 / Ubuntu 24.04 (preencher)
+  client: oficial
+  interface_preset: tibia_official
+  version: null                  # versão exata do cliente (preencher)
+  server_name: null
+  verified: false                # true após conferir leituras e hotkeys no cliente
+cooldown_groups: {}              # ex.: {healing: ?, attack: ?, potion: ?} — confirmar na versão
+default_cooldown: 2.0            # conservador enquanto os grupos não forem confirmados
+cooldown_margin_s: 0.3
+min_action_interval: 0.25
+max_actions_per_tick: 1
+trade_method: trade_window       # interface de comércio; ofertas/preços ainda exigem leitura
+dialogue_buy_template: null      # ex.: "buy {count} {item}" — somente se o NPC aceitar
+dialogue_confirm: []
+items: {}                        # item: {weight, buy_price, sell_price, value, verified}
+npc:
+  greet: []                      # falas confirmadas no servidor
+  open_trade: []
+  bank_deposit_all: []
+  farewell: []
+  reply_timeout_s: 4.0
+  unexpected_reply_keywords: []
+logout_requires_no_combat_lock: true
+offline_training:
+  available: false
+stamina:
+  readable: false
+notes: "Base: manual de controles/interface do Tibia oficial. Layout e regras do servidor devem ser conferidos. Guia: docs/CLIENTE-OFICIAL.md."

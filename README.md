@@ -10,6 +10,11 @@ as seções **Equipamentos** e **Treino de skills**. Inclui modo defensivo, fica
 perseguir o alvo, metas de tempo/nível, ferramentas, reservas e restauração da configuração.
 Configuração e limites: [EQUIPAMENTOS-TREINO.md](docs/EQUIPAMENTOS-TREINO.md).
 
+**Versão 0.3.1:** o modo real usa o **Tibia oficial como base padrão**, com perfil próprio
+e controles de referência (Esc, Ctrl+L e Ctrl+clique para usar objetos). O painel aplica
+esses controles preservando a calibração de tela. OTs podem adaptar essa base, sem garantia
+de compatibilidade automática. Veja [CLIENTE-OFICIAL.md](docs/CLIENTE-OFICIAL.md).
+
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.
 Detalhes e limites: [AUTONOMIA.md](docs/AUTONOMIA.md) e [CLIENTE-CALIBRADO.md](docs/CLIENTE-CALIBRADO.md).

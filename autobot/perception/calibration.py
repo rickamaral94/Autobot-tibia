@@ -190,11 +190,14 @@ class DesktopInputCfg(_M):
     key_hold_s: float = 0.03
     stop_attack_key: Optional[str] = None
     logout_key: Optional[str] = None
+    use_at_button: Literal["left", "right"] = "right"  # legacy/custom clients
+    use_at_modifier: Optional[Literal["ctrl", "shift", "alt"]] = None
     ui_settle_s: float = Field(default=.15, ge=0, le=2)
 
 
 class Calibration(_M):
     name: str
+    client_preset: Literal["custom", "tibia_official"] = "custom"
     resolution: list[int]                  # [largura, altura] da captura
     capture_region: Optional[Region] = None
     hp_bar: Optional[BarCfg] = None

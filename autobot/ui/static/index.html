@@ -197,7 +197,9 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
 <section id="t-calib" class="hide">
   <div class="card">
     <h2>Calibração de interface e resolução</h2>
+    <p class="small mut">Base de referência: Tibia oficial. OTs podem reutilizar os controles e ajustar o layout, as hotkeys e as regras do servidor. A calibração continua específica para sua tela.</p>
     <div class="row">
+      <button class="btn" id="cOfficial">Aplicar controles oficiais</button>
       <button class="btn" id="cCap">Capturar tela</button>
       <label class="btn">Carregar imagem<input type="file" id="cFile" accept="image/*" class="hide"></label>
       <select id="cField"></select>
@@ -433,10 +435,22 @@ const FIELDS = {"hp_bar": "bar", "mana_bar": "bar", "ui_anchor": "tpl", "login_s
 $("#cField").innerHTML = Object.keys(FIELDS).map(k => `<option>${k}</option>`).join("");
 async function loadCalib() {
   const c = await api("/api/calibration");
-  calib = c.data || {name: "minha_calibracao", resolution: [0, 0], players_detectable: false, verified: false};
+  calib = c.data || c.default_data;
   syncToText(); $("#cmsg").innerHTML = c.path ? "" : "<div class='msg err'>Nenhum arquivo de calibração definido: será salvo em calibration/calibracao.yaml</div>";
   if (c.tem_imagem) loadImage();
 }
+$("#cOfficial").onclick = async () => {try {
+  if(!syncFromText())throw new Error("Texto da calibração não é JSON válido.");
+  const reference=await api("/api/client-reference");
+  const input=reference.calibration.input;
+  const keys=["stop_attack_key","logout_key","use_at_button","use_at_modifier"];
+  calib.input=calib.input || {};
+  keys.forEach(k=>calib.input[k]=input[k]);
+  calib.client_preset=reference.id;
+  calib.verified=false;
+  syncToText();
+  msg($("#cmsg"),"Controles oficiais aplicados ao rascunho: Esc, Ctrl+L e Ctrl+clique para usar. Regiões e templates preservados. Salve após conferir seus atalhos.",true);
+} catch(e) {msg($("#cmsg"),e.message,false);}};
 function syncFromText() { try { calib = JSON.parse($("#cyaml").value); return true; } catch { return false; } }
 function syncToText() { $("#cyaml").value = JSON.stringify(calib, null, 2); }
 async function loadImage() {

@@ -8,7 +8,7 @@ As regras do servidor continuam existindo independentemente dessa configuração
 ## Preparação
 
 1. Instale as dependências com `python -m pip install -r requirements.txt`.
-2. Ajuste `profiles/characters/exemplo_real.yaml`: vocação, nível, `hp_max`, `mana_max`, regras
+2. Ajuste `profiles/characters/tibia_oficial.yaml` (base padrão; `exemplo_real.yaml` continua como modelo genérico): vocação, nível, `hp_max`, `mana_max`, regras
    de cura e as hotkeys usadas no cliente. Mantenha `session.mode: manutencao` para o primeiro
    teste. O nome do arquivo é um modelo; não seleciona nem limita um cliente específico.
 3. Em `safety.client_window_title`, informe uma expressão regular que corresponda somente
@@ -24,13 +24,17 @@ As regras do servidor continuam existindo independentemente dessa configuração
 ## Abrir o cliente real
 
 ```bash
-python -m autobot painel --modo real --perfil profiles/characters/exemplo_real.yaml --calibracao calibration/calibracao.yaml
+python -m autobot painel --modo real --calibracao calibration/calibracao.yaml
 ```
 
 O painel inicia em observação. Clique em Iniciar, confira as leituras e as decisões e então
 desative a observação para testar as hotkeys com o personagem acompanhado. A janela do jogo
 precisa estar em foco para receber comandos. A tecla global F12 cancela a entrada e encerra a
 sessão; o botão de emergência também funciona, mesmo quando o jogo está sem foco.
+
+Sem `--perfil`, o modo real usa a referência oficial. Para um OT personalizado, informe
+`--perfil caminho/do/personagem.yaml`. Veja os controles e o processo de adaptação em
+[CLIENTE-OFICIAL.md](CLIENTE-OFICIAL.md).
 
 O modo manutenção permite testar cura por magia sem posição absoluta nem inventário. Regras
 que consomem itens, como poções, exigem quantidade conhecida; a leitura só das barras não fornece
