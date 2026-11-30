@@ -1,15 +1,17 @@
 # Status: implementado, testado, simulado e pendente
 
-**O robô NÃO está pronto para jogar de forma autônoma.** Todos os fluxos foram exercitados apenas
-no simulador fictício e com adaptadores falsos. Nenhuma leitura, hotkey ou clique foi conferido
-em um cliente real.
+**O robô NÃO está pronto para jogar de forma autônoma.** O ciclo de jogo foi exercitado apenas
+no simulador e com adaptadores falsos. Em 30/11/2026 houve um teste real preliminar no cliente
+oficial Linux: instalação, abertura, menus por interação assistida, captura e observação do
+menu inicial, sem login. Não valida cura, combate, loot, comércio ou treino durante o jogo.
+Veja [TESTE-OFICIAL-LINUX.md](TESTE-OFICIAL-LINUX.md).
 
 ## Etapas
 
 | Etapa | Situação |
 |---|---|
 | A. Simulador, controlador central, modo observação | Implementado e testado no simulador |
-| B. Percepção e calibração | Barras, números por glifos, grades/slots, preços e respostas por template. Testados com imagens sintéticas; **sem validação em captura real** |
+| B. Percepção e calibração | Captura e referência visual do menu inicial oficial verificadas em tela real. Barras, números, grades/slots, preços e respostas durante o jogo continuam sem validação real |
 | C. Cura e combate | Implementados e testados no simulador |
 | D. Navegação e loot | Waypoints, A* em tiles conhecidos, recuperação limitada e confirmação de origem/destino. Testados no simulador; arraste real testado com entrada falsa |
 | E. Reabastecimento, comércio, depósito | Ciclo simulado e bindings de interface com leitura de seleção, preço e quantidade; sem teste em cliente real |

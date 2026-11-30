@@ -74,7 +74,9 @@ magia, preços e locais com dados daquele servidor. O treino e o otimizador são
 Não foram adicionados captura de sprites do jogo, leitor universal de itens,
 exportador JSON para o cliente oficial ou bypass de captura. Posição absoluta,
 inventário e outras observações continuam precisando de leitura calibrada ou de uma
-fonte de estado já disponível e validada. Não há validação em um cliente real nesta versão.
+fonte de estado já disponível e validada. O [teste preliminar no cliente oficial Linux](TESTE-OFICIAL-LINUX.md)
+verificou apenas abertura, menus, captura e observação fora do jogo, sem login; as funções
+com personagem conectado continuam pendentes.
 
 ## Referências oficiais
 

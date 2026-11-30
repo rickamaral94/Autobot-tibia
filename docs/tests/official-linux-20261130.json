@@ -1,0 +1,70 @@
+{
+  "date": "2026-11-30",
+  "tested_revision": "c191024e576833e26f106a5064e0d855ac8bb889",
+  "tested_tree": "ff71d83a7fb06fb097f8c1a77bbf01b7a42dc5af",
+  "environment": {
+    "os": "Linux",
+    "architecture": "x86_64",
+    "display": "X11",
+    "launcher_version_label": "15.40.bc14e9",
+    "client_resolution": [
+      1020,
+      650
+    ]
+  },
+  "client_menu": {
+    "kind": "official_client_offline_menu",
+    "shape": [
+      650,
+      1020,
+      3
+    ],
+    "frames": 10,
+    "capture_ms_median": 1.06,
+    "capture_ms_max": 51.95,
+    "read_ms": 2.61,
+    "ui_recognized": true,
+    "connection": "offline",
+    "hp_known": false,
+    "inventory_known": false,
+    "equipment_known": false,
+    "covered_anchor_rejected": true,
+    "observation_enabled": true,
+    "state_after_start": "PAUSADO",
+    "reason": "desconexão detectada; reconexão automática não é feita (credenciais nunca são manipuladas pelo robô)",
+    "sent_outcomes": 0,
+    "backend_send_calls": 0,
+    "runtime_error": null,
+    "in_game_validation": false
+  },
+  "launcher": {
+    "kind": "launcher_only_read_only",
+    "frames": 10,
+    "shape": [
+      450,
+      800,
+      3
+    ],
+    "unique_colors": 27543,
+    "capture_ms_median": 0.51,
+    "capture_ms_max": 37.13,
+    "read_ms": 4.49,
+    "launcher_recognized": true,
+    "offline_confirmed": true,
+    "covered_anchor_rejected": true,
+    "commands_sent": 0,
+    "in_game_validation": false
+  },
+  "manual_checks": {
+    "options_opened": true,
+    "hotkeys_viewed": true,
+    "escape_closed_options": true,
+    "input_method": "computer-use interaction, not the robot keyboard backend"
+  },
+  "limits": [
+    "No account login or connected character",
+    "No HP, mana, inventory, combat, loot, trade, equipment or skill-training validation during gameplay",
+    "pynput dependency installation incomplete; robot keyboard and global emergency hotkey not validated",
+    "Short capture sample and approximately two seconds of runtime observation per run; not a long-duration test"
+  ]
+}

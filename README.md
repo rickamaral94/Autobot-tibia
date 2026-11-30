@@ -23,10 +23,12 @@ Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personage
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.
 Detalhes e limites: [AUTONOMIA.md](docs/AUTONOMIA.md) e [CLIENTE-CALIBRADO.md](docs/CLIENTE-CALIBRADO.md).
 
-> **Estado atual:** funcional e testado **no simulador**. A integração com o cliente real
-> (captura de tela + teclado/mouse) está implementada, mas **não foi validada em nenhum cliente
-> ou servidor**. Não use de forma autônoma antes de cumprir o roteiro de validação em
-> [docs/STATUS.md](docs/STATUS.md). O projeto não promete funcionamento indetectável nem ausência de
+> **Estado atual:** ciclo automático funcional e testado **no simulador**. Em 30/11/2026,
+> o cliente oficial Linux foi instalado e aberto; captura de tela, reconhecimento do menu inicial
+> e modo observação foram verificados **fora do jogo, sem login**. Cura, combate, loot, comércio,
+> equipamentos e treino **ainda não foram validados com personagem conectado**.
+> [Resultado do teste real preliminar](docs/TESTE-OFICIAL-LINUX.md). Não use de forma autônoma antes
+> de cumprir o roteiro de validação em [docs/STATUS.md](docs/STATUS.md). O projeto não promete funcionamento indetectável nem ausência de
 > banimento. Use apenas em servidores cujas regras permitam automação.
 
 ## Limites de projeto
