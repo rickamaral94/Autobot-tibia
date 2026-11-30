@@ -77,6 +77,15 @@ class SimWorld:
         self.inventory: dict = dict(ch["inventory"])
         self.skills = dict(ch["skills"])
         self.skill_progress = 0.0
+        self.skill_progress_by_skill = dict(ch.get("skill_progress",{}))
+        self.equipment = dict(ch.get("equipment",{}))
+        for item in self.equipment.values():
+            if item and self.inventory.get(item,0)>0:
+                self.inventory[item]-=1
+        self.fight_mode = ch.get("fight_mode","balanced")
+        self.movement_mode = ch.get("movement_mode","stand")
+        self.item_charges = dict(ch.get("item_charges",{}))
+        self.exercise_active = None
         self.food_until = ch.get("food_seconds", 0)
         self.online = True
         self.logged_out = False
@@ -144,7 +153,8 @@ class SimWorld:
 
     def weight(self) -> float:
         w = self.sc["items"]
-        return sum(w.get(i, 1.0) * n for i, n in self.inventory.items())
+        return sum(w.get(i, 1.0) * n for i, n in self.inventory.items()) + \
+            sum(w.get(i,1.0) for i in self.equipment.values() if i)
 
     def free_cap(self) -> float:
         return round(self.cap_max - self.weight(), 2)
@@ -217,6 +227,37 @@ class SimWorld:
                     self.combat_until = max(self.combat_until, self.t + self.sc["character"]["combat_lock_s"])
         elif k == Kind.STOP_ATTACK:
             self.target = None
+            self.exercise_active = None
+        elif k == Kind.SET_FIGHT_MODE:
+            if p["mode"] in ("defensive","balanced","offensive"):
+                self.fight_mode=p["mode"]
+        elif k == Kind.SET_MOVEMENT_MODE:
+            if p["mode"] in ("stand","chase"):
+                self.movement_mode=p["mode"]
+        elif k == Kind.EQUIP_ITEM:
+            if self.inventory.get(p["item"],0)>0:
+                old=self.equipment.get(p["slot"])
+                if old: self.inventory[old]=self.inventory.get(old,0)+1
+                self._take(p["item"],1)
+                self.equipment[p["slot"]]=p["item"]
+        elif k == Kind.UNEQUIP_ITEM:
+            old=self.equipment.pop(p["slot"],None)
+            if old: self.inventory[old]=self.inventory.get(old,0)+1
+        elif k == Kind.USE_TOOL:
+            action=self.sc.get("tool_actions",{}).get(p["item"])
+            if action and self.inventory.get(p["item"],0)>0:
+                target=Position.of(p["pos"])
+                tiles=action.get("tiles")
+                if tiles and target not in [Position.of(t) for t in tiles]:
+                    return
+                if action.get("exercise"):
+                    if self.item_charges.get(p["item"],0)>0:
+                        self.exercise_active=(p["item"],action["skill"],self.t)
+                else:
+                    consumes=action.get("consumes")
+                    if consumes and not self.inventory.get(consumes,0): return
+                    if consumes: self._take(consumes,1)
+                    self._gain_skill(action["skill"],10)
         elif k == Kind.USE_AT:
             self._use_at(Position.of(p["pos"]))
         elif k == Kind.MOVE_ITEM:
@@ -283,12 +324,7 @@ class SimWorld:
                 return
             self.food_until = max(self.food_until, self.t) + eff["seconds"]
         elif typ == "train":
-            self.skill_progress += 1
-            if self.skill_progress >= 10:
-                self.skill_progress = 0
-                sk = eff.get("skill", "magic")
-                self.skills[sk] = self.skills.get(sk, 0) + 1
-                self.say_msg(f"Você avançou em {sk}.")
+            self._gain_skill(eff.get("skill","magic"),10)
         self.mana -= mana
         if item:
             self._take(item, 1)
@@ -501,6 +537,12 @@ class SimWorld:
         self.say_msg(f"Você vendeu {n}x {item} por {off[1] * n} moedas.")
 
     # ------------------------------------------------------------ combate
+    def _gain_skill(self, skill, amount):
+        pct=self.skill_progress_by_skill.get(skill,0)+amount
+        if pct>=100:
+            self.skills[skill]=self.skills.get(skill,0)+int(pct//100)
+        self.skill_progress_by_skill[skill]=pct%100
+
     def _damage(self, c: SimCreature, dmg: float) -> None:
         c.hp -= dmg
         if c.hp <= 0:
@@ -549,6 +591,8 @@ class SimWorld:
             if self.t >= c.next_attack:
                 c.next_attack = self.t + c.ctype["interval"]
                 self._hurt_player(self.rng.randint(*c.ctype["damage"]))
+                if self.equipment.get("shield"):
+                    self._gain_skill("shielding",2)
                 self.combat_until = max(self.combat_until, self.t + self.sc["character"]["combat_lock_s"])
             return
         if self.t < c.next_move:
@@ -568,6 +612,14 @@ class SimWorld:
     # --------------------------------------------------------------- passo
     def step(self, dt: float) -> None:
         self.t += dt
+        if self.exercise_active and self.online and not self.dead:
+            item,skill,last=self.exercise_active
+            if self.item_charges.get(item,0)<=0:
+                self.exercise_active=None
+            elif self.t-last>=2:
+                self.item_charges[item]-=1
+                self._gain_skill(skill,10)
+                self.exercise_active=(item,skill,self.t)
         due = [q for q in self.queue if q.at <= self.t]
         self.queue = [q for q in self.queue if q.at > self.t]
         for q in due:
@@ -611,9 +663,12 @@ class SimWorld:
         tgt = self.creatures.get(self.target or "")
         if tgt is None:
             self.target = None
-        elif tgt.pos.dist(self.pos) <= 1 and self.t >= self.next_melee:
+        elif tgt.pos.dist(self.pos) <= (7 if self.sc.get("training_weapon_skills",{}).get(self.equipment.get("weapon"))=="distance" else 1) and self.t >= self.next_melee:
             self.next_melee = self.t + self.sc["character"]["melee_interval"]
             self._damage(tgt, self.rng.randint(*self.sc["character"]["melee"]))
+            skill=self.sc.get("training_weapon_skills",{}).get(self.equipment.get("weapon"))
+            if not self.equipment.get("weapon"): skill="fist"
+            if skill: self._gain_skill(skill,5)
         for c in list(self.creatures.values()):
             self._creature_step(c)
         # corpos se decompõem

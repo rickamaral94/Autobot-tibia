@@ -198,7 +198,8 @@ class FileStatePerception:
         observed_at = now - max(0.0, age)
         o = lambda v: Obs(v, self.conf, observed_at, self.source) if v is not None else Obs.unknown(now)  # noqa: E731
         for field in ("hp", "hp_max", "mana", "mana_max", "money", "bank", "level", "experience",
-                      "supplies", "skills", "stamina_min", "target", "combat_lock", "cooldowns", "dead"):
+                      "supplies", "skills", "stamina_min", "target", "combat_lock", "cooldowns", "dead",
+                      "equipment", "fight_mode", "skill_progress", "item_charges", "movement_mode"):
             setattr(s, field, o(getattr(data, field)))
         if data.pos is not None:
             s.position = o(Position.of(data.pos))

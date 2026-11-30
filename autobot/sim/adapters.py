@@ -91,7 +91,12 @@ class SimPerception:
             messages=o(w.drain_messages()), connection=o(Connection.ONLINE), dead=o(False),
             ui_ok=o(not f.get("ui_changed")), level=o(w.level), experience=o(w.experience),
             skills=o(dict(w.skills)), stamina_min=o(int(w.stamina)),
+            equipment=o(dict(w.equipment)), fight_mode=o(w.fight_mode),
+            skill_progress=o(dict(w.skill_progress_by_skill)), item_charges=o(dict(w.item_charges)),
+            movement_mode=o(w.movement_mode),
         )
+        if w.exercise_active:
+            s.conditions=o(frozenset(s.conditions.value)|{"training"})
         if f.get("perception_garbage"):
             s.hp = o(w.hp_max * 3)          # leitura impossível
             s.position = o(Position(w.pos.x + 500, w.pos.y, w.pos.z))

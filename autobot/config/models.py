@@ -28,6 +28,37 @@ class ClientInfo(_M):
     verified: bool = False                # True somente após conferir no cliente real
 
 
+SkillName = Literal["axe", "sword", "club", "distance", "shielding", "fishing", "magic", "fist"]
+EquipSlot = Literal["weapon", "shield", "helmet", "armor", "legs", "boots", "amulet", "ring", "backpack", "ammo"]
+
+
+class GearSpec(_M):
+    slots: list[EquipSlot]
+    weapon_skill: Optional[SkillName] = None
+    two_handed: bool = False
+    required_level: int = Field(default=1, ge=1)
+    vocations: list[str] = Field(default_factory=list)  # empty = declared usable by all
+    stats: dict[str, float] = Field(default_factory=dict)
+    resistances: dict[str, float] = Field(default_factory=dict)
+    damage: dict[str, float] = Field(default_factory=dict)
+    requires_ammo: Optional[str] = None
+    ammo_type: Optional[str] = None
+    min_charges: Optional[int] = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def valid_gear(self):
+        import math
+        if not self.slots or len(set(self.slots)) != len(self.slots):
+            raise ValueError("equipamento exige slots únicos")
+        if self.two_handed and "weapon" not in self.slots:
+            raise ValueError("duas mãos exige slot weapon")
+        if any(not math.isfinite(v) for v in [*self.stats.values(), *self.resistances.values(), *self.damage.values()]):
+            raise ValueError("atributo de equipamento não finito")
+        if any(not -100 <= v <= 100 for v in self.resistances.values()):
+            raise ValueError("resistência fora de -100..100")
+        return self
+
+
 class ItemInfo(_M):
     weight: Optional[float] = None        # oz, confirmar no cliente
     buy_price: Optional[int] = None       # preço de compra no NPC
@@ -35,6 +66,7 @@ class ItemInfo(_M):
     value: Optional[int] = None           # valor estimado para decidir loot
     category: str = "outro"
     verified: bool = False
+    gear: Optional[GearSpec] = None
 
 
 class NpcDialogue(_M):
@@ -259,6 +291,43 @@ class TradeCfg(_M):
     market: MarketCfg = Field(default_factory=MarketCfg)
 
 
+class SkillTask(_M):
+    skill: SkillName
+    method: Literal["combat", "magic", "fishing", "exercise", "offline"]
+    max_minutes: float = Field(default=30, gt=0)
+    target_level: Optional[int] = Field(default=None, ge=1)
+    fight_mode: Literal["defensive", "balanced", "offensive"] = "defensive"
+    target_names: list[str] = Field(default_factory=list)
+    max_enemies: int = Field(default=2, ge=1, le=8)
+    min_target_hp_pct: float = Field(default=20, ge=0, le=100)
+    hotkey: Optional[str] = None
+    tool_item: Optional[str] = None
+    consumes: Optional[str] = None
+    reserve: int = Field(default=0, ge=0)
+    mana_cost: Optional[int] = Field(default=None, ge=1)
+    interval_s: float = Field(default=2, gt=0)
+    no_progress_seconds: float = Field(default=300, gt=0)
+    target_tiles: list[tuple[int, int, int]] = Field(default_factory=list)
+    location: Optional[tuple[int, int, int]] = None
+    training_weapon: Optional[str] = None
+    shield_item: Optional[str] = None
+    stand_still: bool = True
+
+    @model_validator(mode="after")
+    def valid_task(self):
+        if self.method == "fishing" and self.skill != "fishing":
+            raise ValueError("método fishing exige skill fishing")
+        if self.skill == "fishing" and self.method != "fishing":
+            raise ValueError("fishing exige vara/água; não usa treino offline ou modo defensivo")
+        if self.method == "magic" and (self.skill != "magic" or not self.hotkey or not self.mana_cost):
+            raise ValueError("treino magic exige skill magic, hotkey e mana_cost")
+        if self.method == "combat" and (self.skill not in ("axe","sword","club","distance","shielding","fist") or not self.target_names):
+            raise ValueError("treino combat exige skill de combate e alvos permitidos")
+        if self.method in ("fishing", "exercise") and (not self.tool_item or not self.hotkey or not self.target_tiles):
+            raise ValueError("treino com ferramenta exige tool_item, hotkey use-with e target_tiles")
+        return self
+
+
 class TrainingCfg(_M):
     enabled: bool = False
     mode: Literal["mana", "hotkey", "offline"] = "mana"
@@ -270,6 +339,35 @@ class TrainingCfg(_M):
     max_minutes: float = 60
     stop_on_creature: bool = True
     stop_on_player: bool = False
+    tasks: list[SkillTask] = Field(default_factory=list)
+    repeat_tasks: bool = False
+    restore_fight_mode: bool = True
+    restore_equipment: bool = True
+
+
+class EquipmentCfg(_M):
+    enabled: bool = False
+    auto_equip: bool = True
+    objective: Literal["balanced", "damage", "survival", "mana_efficiency"] = "balanced"
+    primary_skill: Optional[SkillName] = None
+    weights: dict[str, float] = Field(default_factory=dict)
+    incoming_damage: dict[str, float] = Field(default_factory=lambda: {"physical": 1})
+    target_resistances: dict[str, float] = Field(default_factory=dict)
+    locked_slots: list[EquipSlot] = Field(default_factory=list)
+    pinned_items: dict[EquipSlot, str] = Field(default_factory=dict)
+    min_improvement: float = Field(default=0.5, ge=0)
+    safe_zone_only: bool = True
+    max_search_nodes: int = Field(default=50000, ge=1, le=1000000)
+    training_attack_target: float = Field(default=5, ge=0)
+
+    @model_validator(mode="after")
+    def finite_weights(self):
+        import math
+        if any(not math.isfinite(v) for v in [*self.weights.values(), *self.incoming_damage.values(), *self.target_resistances.values()]):
+            raise ValueError("peso/resistência não finito")
+        if any(v < 0 for v in self.incoming_damage.values()):
+            raise ValueError("peso de dano recebido negativo")
+        return self
 
 
 class RestCfg(_M):
@@ -366,6 +464,7 @@ class CharacterProfile(_M):
     routes: RoutesCfg
     trade: TradeCfg = Field(default_factory=TradeCfg)
     training: TrainingCfg = Field(default_factory=TrainingCfg)
+    equipment_optimizer: EquipmentCfg = Field(default_factory=EquipmentCfg)
     rest: RestCfg = Field(default_factory=RestCfg)
     session: SessionCfg = Field(default_factory=SessionCfg)
     danger_zones: list[DangerZone] = Field(default_factory=list)

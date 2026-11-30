@@ -47,6 +47,8 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
   <nav id="tabs">
     <button data-t="painel" class="on">Painel</button>
     <button data-t="perfil">Perfil e regras</button>
+    <button data-t="equipment">Equipamentos</button>
+    <button data-t="skills">Treino de skills</button>
     <button data-t="rotas">Rotas</button>
     <button data-t="calib">Calibração</button>
     <button data-t="registro">Registro</button>
@@ -103,6 +105,46 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
 </section>
 
 <!-- ================= PERFIL ================= -->
+<section id="t-equipment" class="hide">
+  <div class="card"><h2>Melhor combinação de equipamentos</h2>
+    <p class="small mut">Compara itens que você possui, com atributos confirmados no catálogo do servidor. A pontuação considera o objetivo e as restrições do personagem; não é uma promessa de dano real.</p>
+    <button class="btn" data-a="equipment_analyze">Avaliar set atual</button>
+    <div id="equipmentReport" class="small"></div>
+    <h2>Objetivo e trocas automáticas</h2><div id="equipmentForm"></div>
+    <button class="btn pri" id="equipmentSave">Salvar configuração</button><div id="equipmentMsg"></div>
+    <p class="small mut">Cadastre os atributos dos itens em Perfil e regras → Perfil do servidor. Itens sem dados confirmados não são adivinhados. Trocas exigem leitura do equipamento e pontos de interface calibrados.</p>
+  </div>
+</section>
+<section id="t-skills" class="hide">
+  <div class="card"><h2>Treino automático de skills</h2>
+    <p class="small mut">Combate usa a arma do skill e pode ficar no defensivo. Fishing usa ferramenta na água; magic usa uma magia com custo de mana confirmado. Os nomes de itens, alvos e atalhos precisam corresponder ao seu cliente.</p>
+    <div id="trainingStatus" class="small"></div>
+    <div class="row"><label><input id="trainingEnabled" type="checkbox"> Ativar fila ao iniciar</label>
+      <label><input id="trainingRepeat" type="checkbox"> Repetir fila até o limite da sessão</label>
+      <label><input id="trainingRestore" type="checkbox"> Restaurar set e modo ao concluir</label></div>
+    <div class="kv" style="margin-top:12px">
+      <label>Skill</label><select id="skillName"><option>axe</option><option>sword</option><option>club</option><option>distance</option><option>shielding</option><option>fist</option><option>fishing</option><option>magic</option></select>
+      <label>Método</label><select id="skillMethod"><option value="combat">Combate com alvo permitido</option><option value="magic">Gastar mana</option><option value="fishing">Pescar</option><option value="exercise">Ferramenta em dummy</option><option value="offline">Estátua offline</option></select>
+      <label>Modo de combate</label><select id="skillMode"><option value="defensive">Defensivo</option><option value="balanced">Equilibrado</option><option value="offensive">Ofensivo</option></select>
+      <label>Movimento no treino de combate</label><label><input id="skillStand" type="checkbox" checked> Ficar parado, sem perseguir o alvo</label>
+      <label>Limite em minutos</label><input id="skillMinutes" type="number" min="0.1" value="30" step="0.1">
+      <label>Parar no nível (opcional)</label><input id="skillGoal" type="number" min="1">
+      <label>Criaturas permitidas (separar por vírgula)</label><input id="skillTargets" placeholder="nomes exatos do cliente">
+      <label>Arma de treino (opcional)</label><input id="skillWeapon">
+      <label>Escudo de treino (opcional)</label><input id="skillShield">
+      <label>Atalho da magia / usar ferramenta</label><input id="skillHotkey" placeholder="atalho configurado no jogo">
+      <label>Custo de mana da magia</label><input id="skillMana" type="number" min="1">
+      <label>Ferramenta (pesca / exercício)</label><input id="skillTool">
+      <label>Consumível (isca / munição)</label><input id="skillConsumes">
+      <label>Local onde ficar [x,y,z] (opcional)</label><input id="skillLocation" placeholder="coordenadas do cliente">
+      <label>Alvos da ferramenta [[x,y,z], ...]</label><input id="skillTiles" placeholder="água / dummy / estátua confirmados">
+    </div>
+    <p><button class="btn" id="skillAdd">Adicionar à fila</button></p>
+    <table id="trainingQueue"></table><div id="trainingMsg"></div>
+    <p class="row"><button class="btn pri" id="trainingSave">Salvar fila</button><button class="btn" data-a="training_start">Iniciar treino</button></p>
+    <p class="small mut">Salve com a sessão pausada. Inicie em zona segura; cada tarefa pode ter seu próprio local. A fila volta ao local de descanso para restaurar a configuração antes da próxima tarefa.</p>
+  </div>
+</section>
 <section id="t-perfil" class="hide">
   <div class="card">
     <h2>Perfil do personagem</h2>
@@ -205,6 +247,7 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("main>section").forEach(s => s.classList.add("hide"));
   tab = b.dataset.t; $("#t-" + tab).classList.remove("hide");
   if (tab === "perfil") loadProfile(); if (tab === "rotas") loadRoutes(); if (tab === "calib") loadCalib(); if (tab === "registro") loadLog();
+  if (tab === "equipment") loadEquipment(); if (tab === "skills") loadTraining();
 });
 
 // ---------------- painel
@@ -264,9 +307,16 @@ async function poll() {
       `<p>${esc(diagnosisLabels[d.category] || d.category)} · ${esc(d.command.source)}</p>`).join("") || "nenhuma falha recente";
     const actionNames = {press_key:"Atalhos",say:"Diálogo",walk_to:"Minimapa",step:"Passos",attack:"Selecionar alvo",
       stop_attack:"Parar ataque",use_at:"Usar objeto",move_item:"Mover itens",trade_buy:"Comprar",trade_sell:"Vender",
-      close_window:"Fechar janela",logout:"Sair do jogo"};
+      close_window:"Fechar janela",logout:"Sair do jogo",equip_item:"Equipar item",unequip_item:"Retirar equipamento",
+      set_fight_mode:"Modo de combate",set_movement_mode:"Modo de movimento",use_tool:"Usar ferramenta no alvo"};
     $("#capacidades").innerHTML = Object.entries(st.capacidades || {}).map(([name, ok]) =>
       `<span class="tag ${ok ? "ok" : "warn"}">${esc(actionNames[name] || name)}: ${ok ? "configurado" : "pendente"}</span>`).join(" ");
+    const eq = st.equipamentos || {};
+    $("#equipmentReport").innerHTML = eq.current ? `<p>Objetivo: ${esc(eq.objective)} · busca ${eq.complete ? "concluída" : "incompleta"}</p><table><tr><th>Slot</th><th>Atual</th><th>Recomendado</th></tr>` +
+      Object.keys(eq.current).map(slot => `<tr><td>${esc(slot)}</td><td>${esc(eq.current[slot] || "vazio")}</td><td>${esc((eq.recommended || {})[slot] || "vazio")}</td></tr>`).join("") + "</table>" +
+      (eq.reasons || []).map(r => `<p>${esc(r)}</p>`).join("") : "<p>Avalie o set após carregar os dados do personagem.</p>";
+    const training=st.treinamento || {};
+    $("#trainingStatus").textContent = training.skill ? `Skill: ${training.skill} · método: ${training.method} · ${training.elapsed_minutes} min · progresso: ${JSON.stringify(training.progress_pct)} · tarefas concluídas: ${(training.completed || []).length}` : "Nenhum treino de skills ativo.";
     $("#alertas").innerHTML = (st.alertas || []).slice().reverse().map(a => `<div><span class="tag ${a.level === "critico" ? "bad" : "warn"}">${a.level}</span> t=${a.t} ${esc(a.msg)}</div>`).join("") || "<span class='mut'>nenhum</span>";
     $("#hist").innerHTML = (st.historico || []).slice().reverse().map(h => `<tr><td>${h[0]}</td><td>${h[1]} → <b>${h[2]}</b></td><td>${esc(h[3])}</td></tr>`).join("");
     $("#simcard").classList.toggle("hide", !st.sim); $("#rmapcard").classList.toggle("hide", !st.sim);
@@ -437,6 +487,52 @@ async function loadLog() {
 }
 $("#lRef").onclick = loadLog; $("#lcat").onchange = loadLog;
 setInterval(() => { if (tab === "registro" && $("#lAuto").checked) loadLog(); }, 2000);
+// ---------------- equipamentos / fila de skills
+let equipmentDraft=null,trainingDraft=null;
+async function loadEquipment(){
+  const p=await api("/api/profile"); equipmentDraft=structuredClone(p.data.equipment_optimizer);
+  $("#equipmentForm").replaceChildren(render(equipmentDraft,v=>equipmentDraft=v,"equipment_optimizer"));
+}
+$("#equipmentSave").onclick=async()=>{try{
+  const p=await api("/api/profile");p.data.equipment_optimizer=equipmentDraft;
+  await api("/api/profile/save",{data:p.data});msg($("#equipmentMsg"),"Configuração salva.",true);
+}catch(e){msg($("#equipmentMsg"),e.message,false);}};
+function renderTrainingQueue(){
+  const rows=trainingDraft.tasks || [];
+  $("#trainingQueue").innerHTML="<tr><th>Skill</th><th>Método</th><th>Minutos</th><th>Modo</th><th></th></tr>"+
+    rows.map((t,i)=>`<tr><td>${esc(t.skill)}</td><td>${esc(t.method)}</td><td>${t.max_minutes}</td><td>${esc(t.fight_mode)}</td><td><button class="btn" data-remove-skill="${i}">Remover</button></td></tr>`).join("");
+  document.querySelectorAll("[data-remove-skill]").forEach(b=>b.onclick=()=>{trainingDraft.tasks.splice(Number(b.dataset.removeSkill),1);renderTrainingQueue();});
+}
+async function loadTraining(){
+  const p=await api("/api/profile");trainingDraft=structuredClone(p.data.training);
+  $("#trainingEnabled").checked=trainingDraft.enabled;$("#trainingRepeat").checked=trainingDraft.repeat_tasks;
+  $("#trainingRestore").checked=trainingDraft.restore_equipment && trainingDraft.restore_fight_mode;
+  renderTrainingQueue();
+}
+$("#skillName").onchange=()=>{
+  const sk=$("#skillName").value;$("#skillMethod").value=sk==="fishing"?"fishing":sk==="magic"?"magic":"combat";
+};
+$("#skillAdd").onclick=()=>{try{
+  if(!trainingDraft)throw new Error("Carregue o perfil primeiro.");
+  const value=id=>$("#"+id).value.trim();
+  const t={skill:value("skillName"),method:value("skillMethod"),fight_mode:value("skillMode"),
+    stand_still:$("#skillStand").checked,
+    max_minutes:Number(value("skillMinutes")),target_level:value("skillGoal")?Number(value("skillGoal")):null,
+    target_names:value("skillTargets").split(",").map(s=>s.trim()).filter(Boolean),
+    training_weapon:value("skillWeapon")||null,shield_item:value("skillShield")||null,
+    hotkey:value("skillHotkey")||null,mana_cost:value("skillMana")?Number(value("skillMana")):null,
+    tool_item:value("skillTool")||null,consumes:value("skillConsumes")||null,
+    location:value("skillLocation")?JSON.parse(value("skillLocation")):null,
+    target_tiles:value("skillTiles")?JSON.parse(value("skillTiles")):[]};
+  trainingDraft.tasks.push(t);renderTrainingQueue();msg($("#trainingMsg"),"Tarefa adicionada. Salve para validar e aplicar a fila.",true);
+}catch(e){msg($("#trainingMsg"),e.message,false);}};
+$("#trainingSave").onclick=async()=>{try{
+  if(!trainingDraft)throw new Error("Carregue o perfil primeiro.");
+  trainingDraft.enabled=$("#trainingEnabled").checked;trainingDraft.repeat_tasks=$("#trainingRepeat").checked;
+  trainingDraft.restore_equipment=trainingDraft.restore_fight_mode=$("#trainingRestore").checked;
+  const p=await api("/api/profile");p.data.training=trainingDraft;
+  await api("/api/profile/save",{data:p.data});msg($("#trainingMsg"),"Fila salva e validada.",true);
+}catch(e){msg($("#trainingMsg"),e.message,false);}};
 </script>
 </body>
 </html>

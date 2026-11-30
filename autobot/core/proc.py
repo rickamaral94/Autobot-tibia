@@ -54,7 +54,7 @@ def send(ctx, cmd: Command, max_wait: float = 10.0, retries: int = 0) -> Proc:
         t0 = ctx.now()
         while not box["sent"]:
             last = box["last"]
-            mutates = cmd.non_idempotent or cmd.kind in (Kind.MOVE_ITEM, Kind.TRADE_BUY, Kind.TRADE_SELL)
+            mutates = cmd.non_idempotent or cmd.kind in (Kind.MOVE_ITEM, Kind.TRADE_BUY, Kind.TRADE_SELL, Kind.EQUIP_ITEM, Kind.UNEQUIP_ITEM)
             if (last == Outcome.ERROR or (last == Outcome.BLOCKED_FOCUS and cmd.non_idempotent)) and mutates:
                 raise ProcFail("resultado de transação incerto; reconciliar antes de repetir", critical=True)
             if last == Outcome.UNSUPPORTED:
@@ -72,7 +72,7 @@ def send(ctx, cmd: Command, max_wait: float = 10.0, retries: int = 0) -> Proc:
             yield None
         if box["final"] == Outcome.CONFIRMED:
             return Outcome.CONFIRMED
-        if cmd.non_idempotent or cmd.kind in (Kind.MOVE_ITEM, Kind.TRADE_BUY, Kind.TRADE_SELL):
+        if cmd.non_idempotent or cmd.kind in (Kind.MOVE_ITEM, Kind.TRADE_BUY, Kind.TRADE_SELL, Kind.EQUIP_ITEM, Kind.UNEQUIP_ITEM):
             raise ProcFail("transação sem confirmação; não reenviada", critical=True)
     return Outcome.FAILED
 

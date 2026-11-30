@@ -215,6 +215,11 @@ def sellable(ctx) -> dict:
         return {}
     p = ctx.profile
     protected = p.protected_items() | set(p.supplies)
+    if snap.equipment.known:
+        protected.update(snap.equipment.value.values())
+    manager = getattr(ctx, "equipment_manager", None)
+    if manager:
+        protected.update(manager.reserved_items())
     return {i: n for i, n in snap.supplies.value.items()
             if i in p.loot.sell and i not in protected and n > 0}
 
@@ -265,6 +270,11 @@ def depositable(ctx) -> dict:
         return {}
     p = ctx.profile
     protected = p.protected_items()
+    if snap.equipment.known:
+        protected.update(snap.equipment.value.values())
+    manager = getattr(ctx, "equipment_manager", None)
+    if manager:
+        protected.update(manager.reserved_items())
     out = {}
     for i, n in snap.supplies.value.items():
         if i not in p.loot.deposit or i in protected:

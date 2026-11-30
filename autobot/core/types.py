@@ -205,12 +205,18 @@ class Snapshot:
     experience: Obs
     skills: Obs              # dict skill->nível
     stamina_min: Obs         # minutos de stamina
+    equipment: Obs = field(default_factory=lambda: Obs.unknown(0))
+    fight_mode: Obs = field(default_factory=lambda: Obs.unknown(0))
+    skill_progress: Obs = field(default_factory=lambda: Obs.unknown(0))
+    item_charges: Obs = field(default_factory=lambda: Obs.unknown(0))
+    movement_mode: Obs = field(default_factory=lambda: Obs.unknown(0))
     extra: dict = field(default_factory=dict)
 
     FIELDS = ("hp", "hp_max", "mana", "mana_max", "position", "creatures", "target", "capacity",
               "supplies", "money", "bank", "conditions", "in_protection_zone", "combat_lock",
               "cooldowns", "npc_window", "open_containers", "corpses", "messages", "connection",
-              "dead", "ui_ok", "level", "experience", "skills", "stamina_min")
+              "dead", "ui_ok", "level", "experience", "skills", "stamina_min", "equipment",
+              "fight_mode", "skill_progress", "item_charges", "movement_mode")
 
     @classmethod
     def empty(cls, ts: float, source: str = "") -> "Snapshot":

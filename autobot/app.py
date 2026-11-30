@@ -153,6 +153,10 @@ class BotApp:
             rt.call(c.set_observe, False)
         elif action == "reset":
             self.build()
+        elif action == "training_start":
+            rt.call(c.start_training)
+        elif action == "equipment_analyze":
+            rt.call(c.equipment_manager.evaluate)
         else:
             raise ValueError(f"ação desconhecida: {action}")
         return c.state.value

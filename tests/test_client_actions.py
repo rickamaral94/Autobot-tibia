@@ -192,3 +192,54 @@ def test_full_destination_refuses_drag_before_mouse_down(setup):
         "item":"gold","count":5,"src":"corpse:c1","dst":"backpack"})
     with pytest.raises(ValueError,match="slot livre"): backend.send(cmd,s)
     assert mouse.drags==[]
+
+
+def test_equipment_drag_requires_expected_previous_item_and_slot(setup):
+    from autobot.perception.calibration import EquipmentSlotCfg
+    backend,s,_,_,mouse,_=setup
+    backend.calib.equipment_slots["weapon"]=EquipmentSlotCfg(point=Point(x=120,y=50),anchor=backend.calib.trade_buy.anchor)
+    s.equipment=Obs({"weapon":"old"},1,1)
+    s.open_containers=Obs([ContainerView("backpack","backpack",(("axe",1),),2,(ItemSlot(0,"axe",1),))],1,1)
+    cmd=Command(Kind.EQUIP_ITEM,Priority.TRADE,"equipamentos","test",payload={"slot":"weapon","item":"axe","previous":"old"})
+    backend.send(cmd,s)
+    assert mouse.drags==[("press",(70,50)),("release",(120,50))]
+    cmd.payload["previous"]="wrong"
+    with pytest.raises(ValueError,match="anterior"):backend.send(cmd,s)
+    assert len(mouse.drags)==2
+
+
+def test_defensive_mode_binding_sends_configured_hotkey(setup):
+    from autobot.perception.calibration import ModeBinding
+    backend,s,_,kb,_,_=setup
+    backend.calib.fight_modes["defensive"]=ModeBinding(hotkey="F10")
+    backend.send(Command(Kind.SET_FIGHT_MODE,Priority.TRADE,"treino","test",payload={"mode":"defensive"}),s)
+    assert ("down","Key.f10") in kb.events
+
+
+def test_tool_uses_only_matching_hotkey_and_visible_tile(setup):
+    from autobot.perception.calibration import GameViewCfg
+    from autobot.core.types import Position
+    backend,s,_,kb,mouse,_=setup
+    backend.calib.game_view=GameViewCfg(region=Region(x=0,y=0,w=150,h=100),tiles_x=15,tiles_y=11,bar_colors=[])
+    backend.calib.tool_hotkeys={"rod":"F9"}
+    s.supplies=Obs({"rod":1},1,1);s.position=Obs(Position(10,10,7),1,1)
+    cmd=Command(Kind.USE_TOOL,Priority.TRADE,"treino","test",payload={"item":"rod","hotkey":"F9","pos":Position(11,10,7)})
+    backend.send(cmd,s)
+    assert ("down","Key.f9") in kb.events and mouse.clicks[-1][0]==(85,50)
+    cmd.payload["hotkey"]="F8"
+    with pytest.raises(ValueError,match="calibrada"):backend.send(cmd,s)
+    assert len(mouse.clicks)==1
+
+
+def test_equipment_and_mode_can_be_read_from_calibrated_templates(setup):
+    from autobot.perception.calibration import EquipmentReadCfg
+    backend,_,image,_,_,_=setup
+    c=backend.calib;c.ui_anchor=c.trade_buy.anchor
+    c.equipment_complete=True
+    c.equipment_reads={"weapon":EquipmentReadCfg(region=Region(x=0,y=0,w=3,h=3),empty_template="0.png",item_templates={"axe":"anchor.png"})}
+    c.fight_mode_reads={"defensive":c.trade_buy.anchor}
+    screen=ScreenPerception(c,lambda:image,ManualClock(1))
+    snap=screen.read()
+    assert snap.equipment.value=={"weapon":"axe"} and snap.fight_mode.value=="defensive"
+    image[:3,:3]=128
+    assert not screen.read().equipment.known

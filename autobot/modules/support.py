@@ -7,6 +7,7 @@ from ..core.commands import Command, Kind, Priority
 from ..core.proc import Proc, ProcFail, send, wait_until
 from ..core.types import Connection
 from .trade import travel_to
+from .skill_training import SkillTrainer
 
 
 # ===========================================================================
@@ -112,8 +113,11 @@ class Training:
         self.start_skills: Optional[dict] = None
         self.start_supply: Optional[int] = None
         self.uses = 0
+        self.advanced = SkillTrainer(ctx)
 
     def progress(self) -> dict:
+        if self.ctx.profile.training.tasks:
+            return self.advanced.progress()
         ctx = self.ctx
         sk = ctx.snap.skills.value if ctx.snap.skills.known else {}
         delta = {k: v - (self.start_skills or {}).get(k, v) for k, v in sk.items()}
@@ -126,6 +130,8 @@ class Training:
 
     def tick(self) -> tuple:
         """Retorna (status, comando). status: running | stop:<motivo> | done."""
+        if self.ctx.profile.training.tasks:
+            return self.advanced.tick()
         ctx = self.ctx
         cfg = ctx.profile.training
         now = ctx.now()
@@ -172,7 +178,9 @@ class Training:
         ctx = self.ctx
         if not ctx.server.offline_training.available:
             raise ProcFail("treino offline não confirmado como disponível no servidor")
-        pos = ctx.profile.locations.pos("training")
+        task = self.advanced.task if ctx.profile.training.tasks else None
+        from ..core.types import Position
+        pos = Position.of(task.target_tiles[0]) if task and task.target_tiles else ctx.profile.locations.pos("training")
         if pos is None:
             raise ProcFail("locations.training não configurado")
         yield from travel_to(ctx, pos, tolerance=1, source=self.SOURCE)
@@ -211,6 +219,8 @@ class Metrics:
         total = s.money.value + (s.bank.value or 0 if s.bank.known else 0)
         for item, n in s.supplies.value.items():
             total += n * self.ctx.item_value(item)
+        if s.equipment.known:
+            total += sum(self.ctx.item_value(item) for item in s.equipment.value.values() if item)
         return total + self.deposited_value
 
     def update(self, state: str) -> None:

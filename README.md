@@ -4,9 +4,14 @@ Robô modular que controla um personagem no ciclo **preparar → ir à caça →
 vender → depositar → reabastecer → recuperar/treinar → descansar/encerrar**, com percepção,
 decisão e execução separadas, simulador para testes sem conta, e painel local em português.
 
-**Versão 0.2.0:** planejador de suprimentos/risco, memória SQLite por cliente/personagem,
-A* em mapa conhecido, diagnósticos e recuperação limitada de NPC, leitura calibrada de
-números/inventário, comandos de comércio/arraste e gravação/replay offline.
+**Versão 0.3.0:** otimizador do set completo entre os itens possuídos e fila automática de
+treino de axe, sword, club, distance, shielding, fist, fishing e magic. O painel ganhou
+as seções **Equipamentos** e **Treino de skills**. Inclui modo defensivo, ficar parado sem
+perseguir o alvo, metas de tempo/nível, ferramentas, reservas e restauração da configuração.
+Configuração e limites: [EQUIPAMENTOS-TREINO.md](docs/EQUIPAMENTOS-TREINO.md).
+
+Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
+A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.
 Detalhes e limites: [AUTONOMIA.md](docs/AUTONOMIA.md) e [CLIENTE-CALIBRADO.md](docs/CLIENTE-CALIBRADO.md).
 
 > **Estado atual:** funcional e testado **no simulador**. A integração com o cliente real
@@ -63,6 +68,8 @@ Opções do painel: `--velocidade 4` (acelera o simulador), `--perfil caminho.ya
 |---|---|
 | Painel | Iniciar, pausar, retomar, parar e reiniciar; botão **EMERGÊNCIA**; modo observação; estado atual e motivo; última decisão com os comandos enviados; barras de vida e mana com confiança; confiança por grupo de leitura e motivos; suprimentos, capacidade e dinheiro; métricas e sugestões; alertas; histórico de estados; mapa do simulador |
 | Perfil e regras | Editor por formulário (cura, ataques, alvos, suprimentos, loot e demais seções) e editor YAML, com validação e backup automático. Edita também o perfil do servidor |
+| Equipamentos | Compara o set atual com a melhor combinação do catálogo conhecido; objetivos de dano, sobrevivência, equilíbrio e eficiência de mana; slots fixos, pesos e trocas automáticas |
+| Treino de skills | Fila por skill e método, modo defensivo, ficar parado, arma/escudo de treino, magia/ferramenta, alvos, local e limites; acompanha progresso observado |
 | Rotas | Editor de waypoints (andar, mudar de andar, usar, esperar, falar, NPC, rótulo), reordenação e gravador de rota |
 | Calibração | Captura ou carrega uma imagem, permite arrastar regiões, amostrar cores e recortar templates, testa a leitura e salva |
 | Registro | Histórico de observações, decisões, comandos e resultados, com filtro |

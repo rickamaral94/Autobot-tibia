@@ -48,6 +48,10 @@ class Ctx:
     def now(self) -> float:
         return self.clock.now()
 
+    def usable(self, observation) -> bool:
+        return observation.usable(self.now(), self.profile.safety.min_confidence,
+                                  self.profile.safety.max_observation_age_s)
+
     def update(self, snap: Snapshot, health: PerceptionHealth) -> None:
         self.prev = self.snap
         self.snap = snap

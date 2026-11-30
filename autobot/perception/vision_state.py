@@ -158,3 +158,39 @@ def enrich_snapshot(reader, img, snap, now):
         active = {text for text, cfg in c.message_templates.items() if matched(img, cfg)}
         snap.messages = Obs(sorted(active - reader._active_messages), .95, now, src)
         reader._active_messages = active
+    for fields, destination in ((c.skill_fields,"skills"), (c.skill_progress_fields,"skill_progress"),
+                                (c.charge_fields,"item_charges")):
+        if fields:
+            values, confidence = {}, 1.0
+            for key, cfg in fields.items():
+                value, conf = read_number(img, cfg, reader._tpl)
+                if value is None or (destination != "skill_progress" and not value.is_integer()) \
+                        or (destination == "skill_progress" and value > 100):
+                    break
+                values[key] = value if destination == "skill_progress" else int(value)
+                confidence = min(confidence, conf)
+            else:
+                setattr(snap, destination, Obs(values, confidence, now, src))
+    modes = [mode for mode,cfg in c.fight_mode_reads.items() if matched(img,cfg)]
+    if len(modes) == 1 and modes[0] in ("defensive","balanced","offensive"):
+        snap.fight_mode = Obs(modes[0], .95, now, src)
+    movement = [mode for mode,cfg in c.movement_mode_reads.items() if matched(img,cfg)]
+    if len(movement)==1 and movement[0] in ("stand","chase"):
+        snap.movement_mode=Obs(movement[0],.95,now,src)
+    if c.equipment_complete and c.equipment_reads:
+        equipped = {}
+        for slot, cfg in c.equipment_reads.items():
+            if not cfg.region.inside(img.shape):
+                break
+            crop = cfg.region.crop(img)
+            empty = reader._tpl(cfg.empty_template)
+            if empty is not None and empty.shape == crop.shape and ncc(crop,empty) >= .98:
+                equipped[slot] = ""
+                continue
+            choices = [(ncc(crop,tpl),item) for item,file in cfg.item_templates.items()
+                       if (tpl:=reader._tpl(file)) is not None and tpl.shape==crop.shape]
+            if not choices or max(choices)[0] < .95:
+                break
+            equipped[slot] = max(choices)[1]
+        else:
+            snap.equipment = Obs(equipped,.95,now,src)

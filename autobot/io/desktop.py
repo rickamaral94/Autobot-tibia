@@ -130,6 +130,14 @@ class DesktopInput(InputBackend):
             return bool(c.input.logout_key)
         if kind == Kind.STOP_ATTACK:
             return bool(c.input.stop_attack_key)
+        if kind in (Kind.EQUIP_ITEM, Kind.UNEQUIP_ITEM):
+            return bool(c.equipment_slots and c.container_grids) and self.capture is not None
+        if kind == Kind.SET_FIGHT_MODE:
+            return bool(c.fight_modes)
+        if kind == Kind.SET_MOVEMENT_MODE:
+            return bool(c.movement_modes)
+        if kind == Kind.USE_TOOL:
+            return c.game_view is not None and bool(c.tool_hotkeys)
         return False
 
     def is_target_focused(self) -> bool:
@@ -266,6 +274,63 @@ class DesktopInput(InputBackend):
         if grid is None:
             raise ValueError(f"grade de {ref} não calibrada")
         return view, grid
+
+    def _drag_points(self, start, end):
+        self._ensure()
+        off=self.calib.capture_region
+        ox,oy=(off.x,off.y) if off else (0,0)
+        if not self._factory:
+            from pynput import mouse
+            button=mouse.Button.left
+        else:
+            button="left"
+        self._check_input()
+        self._mouse.position=(ox+start.x,oy+start.y)
+        self._mouse.press(button)
+        try:
+            self._wait(self.calib.input.ui_settle_s)
+            self._check_input()
+            self._mouse.position=(ox+end.x,oy+end.y)
+            self._wait(self.calib.input.ui_settle_s)
+            self._check_input()
+        finally:
+            self._mouse.release(button)
+
+    def _equip(self, cmd, snapshot):
+        p=cmd.payload
+        slot,item=p["slot"],p.get("item")
+        binding=self.calib.equipment_slots.get(slot)
+        if binding is None or not snapshot.equipment.known or \
+                (snapshot.equipment.value.get(slot) or None) != p.get("previous"):
+            raise ValueError("slot ou equipamento anterior não confirmado")
+        self._guard(binding.anchor)
+        if not snapshot.open_containers.known:
+            raise ValueError("mochilas desconhecidas para trocar equipamento")
+        backpacks=[c for c in snapshot.open_containers.value if c.kind=="backpack"]
+        if cmd.kind==Kind.EQUIP_ITEM:
+            if not item:
+                raise ValueError("item de equipamento ausente")
+            for view in backpacks:
+                found=next((s for s in view.slots if s.item==item),None)
+                if found is not None:
+                    _,grid=self._container(view.ref,snapshot)
+                    self._guard(grid.anchor)
+                    if p.get("previous") and (view.capacity_slots is None or len(view.slots)>=view.capacity_slots):
+                        raise ValueError("não há espaço confirmado para guardar o equipamento anterior")
+                    self._drag_points(grid.center(found.index),binding.point)
+                    return
+            raise ValueError("slot do item a equipar desconhecido")
+        for view in backpacks:
+            _,grid=self._container(view.ref,snapshot)
+            if view.capacity_slots is None or view.capacity_slots>grid.rows*grid.columns:
+                continue
+            occupied={s.index for s in view.slots}
+            free=next((i for i in range(view.capacity_slots) if i not in occupied),None)
+            if free is not None and sum(s.count for s in view.slots)==sum(n for _,n in view.items):
+                self._guard(grid.anchor)
+                self._drag_points(binding.point,grid.center(free))
+                return
+        raise ValueError("sem espaço confirmado para desequipar")
 
     def _move_item(self, p, snapshot):
         source, sg = self._container(p["src"], snapshot)
@@ -409,6 +474,36 @@ class DesktopInput(InputBackend):
             if not key:
                 raise ValueError("hotkey não calibrada")
             self.press(key)
+        elif cmd.kind in (Kind.EQUIP_ITEM, Kind.UNEQUIP_ITEM):
+            self._equip(cmd,snapshot)
+        elif cmd.kind in (Kind.SET_FIGHT_MODE,Kind.SET_MOVEMENT_MODE):
+            modes=c.fight_modes if cmd.kind==Kind.SET_FIGHT_MODE else c.movement_modes
+            binding=modes.get(p.get("mode"))
+            if binding is None:
+                raise ValueError("modo de combate não calibrado")
+            if binding.anchor:
+                self._guard(binding.anchor)
+            if binding.hotkey:
+                self.press(binding.hotkey)
+            else:
+                self.click(binding.point.x,binding.point.y)
+        elif cmd.kind == Kind.USE_TOOL:
+            if c.game_view is None or c.tool_hotkeys.get(p.get("item")) != p.get("hotkey"):
+                raise ValueError("ferramenta/hotkey use-with não calibrada")
+            if not snapshot.position.known or not snapshot.supply(p["item"]):
+                raise ValueError("posição ou ferramenta desconhecida")
+            me,target=snapshot.position.value,p["pos"]
+            if target.z != me.z:
+                raise ValueError("alvo da ferramenta em outro andar")
+            gv=c.game_view
+            dx,dy=target.x-me.x,target.y-me.y
+            x=gv.region.x+(gv.tiles_x//2+dx+.5)*gv.region.w/gv.tiles_x
+            y=gv.region.y+(gv.tiles_y//2+dy+.5)*gv.region.h/gv.tiles_y
+            if not (gv.region.x<=x<gv.region.x+gv.region.w and gv.region.y<=y<gv.region.y+gv.region.h):
+                raise ValueError("alvo da ferramenta fora da tela")
+            self.press(p["hotkey"])
+            self._wait(c.input.ui_settle_s)
+            self.click(int(x),int(y))
         else:
             raise ValueError(f"comando {cmd.kind} não suportado")
 

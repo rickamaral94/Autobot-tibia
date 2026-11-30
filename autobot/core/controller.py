@@ -18,6 +18,7 @@ from ..modules.looting import Looting, loot_proc
 from ..modules.navigation import RouteRunner, follow_route
 from ..modules.support import Metrics, Rest, Training
 from ..modules.planner import Planner
+from ..modules.equipment import EquipmentManager, apply_loadout
 from ..modules.trade import travel_to, buy_proc, deposit_proc, depositable, plan_purchase, sell_proc, sellable
 from ..perception.validator import PerceptionValidator
 from .arbiter import Arbiter
@@ -79,6 +80,8 @@ class Controller:
         self.looting = Looting(self.ctx)
         self.rest = Rest(self.ctx)
         self.training = Training(self.ctx)
+        self.equipment_manager = EquipmentManager(self.ctx)
+        self.ctx.equipment_manager = self.equipment_manager
         self.metrics = Metrics(self.ctx)
         self.ctx.metrics = self.metrics
         self.memory = memory if memory is not None else SessionMemory(limit=p.autonomy.incidents_limit)
@@ -142,6 +145,20 @@ class Controller:
         # Cancel inputs first; serialize generator/state changes with the active tick.
         with self._control_lock:
             self._go(State.ENCERRADO, reason)
+
+    @serialized
+    def start_training(self):
+        if self.state != State.PAUSADO or self.training.advanced.finished:
+            raise ValueError("pause ou reinicie a sessão antes de iniciar uma nova fila de treino")
+        if not self.bundle.profile.training.tasks:
+            raise ValueError("configure ao menos um treino na seção de skills")
+        if self.bundle.profile.session.mode != "ciclo":
+            raise ValueError("treino de skills exige session.mode: ciclo")
+        if self.ctx.snap is None or not self.ctx.usable(self.ctx.snap.in_protection_zone) or \
+                not self.ctx.snap.in_protection_zone.value:
+            raise ValueError("inicie a fila com o personagem em uma zona segura confirmada")
+        self.bundle.profile.training.enabled=True
+        self.start()
 
     # -------------------------------------------------------------- helpers
     def _go(self, new: State, reason: str) -> None:
@@ -371,6 +388,31 @@ class Controller:
         if not ctx.health.is_ok("inventory"):
             self.reason = f"aguardando leitura do inventário ({ctx.health.why('inventory')})"
             return
+        if self.proc is not None and self.proc.name=="equipar_set":
+            runner=self.proc
+            cmd=runner.tick()
+            if cmd: self.arbiter.propose(cmd)
+            if runner.done:
+                if runner.failed:
+                    self._pause("critico", runner.failed.reason)
+                else:
+                    self._close_proc()
+            return
+        task = self.training.advanced.task if p.training.enabled and p.training.tasks else None
+        if task:
+            self.training.advanced.remember()
+        if p.equipment_optimizer.enabled:
+            report = self.equipment_manager.evaluate(task)
+            if p.equipment_optimizer.auto_equip:
+                if not report.get("complete"):
+                    self._pause("critico", "otimizador: "+"; ".join(report.get("reasons", [])))
+                    return
+                if report["changes"] and (task or report.get("ineligible_current") or
+                        report["score"]-report["current_score"] >= p.equipment_optimizer.min_improvement):
+                    runner = self._run_proc(lambda:apply_loadout(ctx, report["recommended"]), "equipar_set")
+                    if runner.done and runner.failed:
+                        self._pause("critico", runner.failed.reason)
+                    return
         end = self._session_end_reason()
         if end:
             ctx.bb.end_reason = end
@@ -397,7 +439,7 @@ class Controller:
         if self.rest.needs_recovery():
             self._go(State.RECUPERAR, "vida/mana abaixo do mínimo")
             return
-        if p.training.enabled:
+        if p.training.enabled and not (p.training.tasks and self.training.advanced.finished):
             self._go(State.TREINAR, f"perfil de treino '{p.training.mode}' ativo")
             return
         why = self._supplies_ok_to_leave()
@@ -560,19 +602,38 @@ class Controller:
 
     def _h_treinar(self) -> None:
         ctx, p = self.ctx, self.bundle.profile
+        advanced = self.training.advanced if p.training.tasks else None
         end = self._session_end_reason()
         if end:
             ctx.bb.end_reason = end
-            self._go(State.DESCANSAR, end)
+            if advanced:
+                advanced.finishing=True
+            else:
+                self._go(State.DESCANSAR, end)
+                return
+        if advanced and advanced.finishing:
+            runner = self._run_proc(advanced.finish_proc, "concluir_treino")
+            if runner.done:
+                if runner.failed:
+                    self._pause("critico", f"restauração após treino: {runner.failed.reason}")
+                else:
+                    advanced.advance()
+                    if advanced.finished or ctx.bb.end_reason:
+                        ctx.bb.end_reason = ctx.bb.end_reason or "fila de treino concluída"
+                        self._go(State.DESCANSAR, ctx.bb.end_reason)
+                    else:
+                        self._go(State.PREPARAR, "próximo skill da fila de treino")
             return
-        if p.training.mode == "offline":
+        task = advanced.task if advanced else None
+        if (task and task.method == "offline") or (not advanced and p.training.mode == "offline"):
             ctx.bb.flags["expected_offline"] = True
             runner = self._run_proc(lambda: self.training.offline_proc(), "treino_offline")
             if runner.done and runner.failed:
                 ctx.bb.flags.pop("expected_offline", None)
                 self._pause("critico", f"treino offline: {runner.failed.reason}")
             return
-        tpos = p.locations.pos("training")
+        from .types import Position
+        tpos = Position.of(task.location) if task and task.location else p.locations.pos("training")
         me = ctx.pos()
         if tpos is not None and me is not None and me.dist(tpos) > 1:
             runner = self._run_proc(lambda: travel_to(ctx, tpos, tolerance=1, source="treino"),
@@ -589,6 +650,8 @@ class Controller:
         if status == "done":
             ctx.bb.end_reason = "tempo máximo de treino atingido"
             self._go(State.DESCANSAR, ctx.bb.end_reason)
+        elif status == "task_done":
+            self.reason = "concluindo treino e restaurando configuração"
         elif status.startswith("stop:"):
             self._pause("critico", f"treino interrompido: {status[5:]}")
         else:
@@ -676,4 +739,6 @@ class Controller:
             "planejamento": dict(self.planner.decision),
             "diagnosticos": list(self.diagnostics.recent),
             "aprendizado": self.planner.suggestions(),
+            "equipamentos": dict(self.equipment_manager.report),
+            "treinamento": self.training.progress() if snap else {},
         }

@@ -66,3 +66,16 @@ def test_panel_validates_profile_and_blocks_save_while_running(panel):
 def test_panel_only_binds_localhost():
     with pytest.raises(ValueError):
         PanelServer(object(), host="0.0.0.0", port=0)
+
+
+def test_equipment_and_training_panel_contract(panel):
+    app,srv,base=panel
+    _,profile=call(base+"/api/profile")
+    assert profile["data"]["equipment_optimizer"]["objective"]=="balanced"
+    assert profile["data"]["training"]["tasks"]==[]
+    code,result=call(base+"/api/control",{"action":"equipment_analyze"},token=srv.token)
+    assert code==200
+    _,status=call(base+"/api/status")
+    assert "equipamentos" in status and "treinamento" in status
+    code,result=call(base+"/api/control",{"action":"training_start"},token=srv.token)
+    assert code==400 and "treino" in result["erro"]

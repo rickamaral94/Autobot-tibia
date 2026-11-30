@@ -14,11 +14,20 @@ em um cliente real.
 | D. Navegação e loot | Waypoints, A* em tiles conhecidos, recuperação limitada e confirmação de origem/destino. Testados no simulador; arraste real testado com entrada falsa |
 | E. Reabastecimento, comércio, depósito | Ciclo simulado e bindings de interface com leitura de seleção, preço e quantidade; sem teste em cliente real |
 | F. Treino, descanso, métricas | Inclui planejador de recursos/risco, memória SQLite, diagnóstico e replay. Treino offline e stamina **não testados** |
+| G. Equipamentos e fila de skills (0.3.0) | Busca conjunta do set, equipar/retirar com confirmação, modos defensivo/parado, treino de combate, magic, fishing e exercício. Testados em simulador e com imagens/entrada falsas; **sem teste no cliente real** |
 
 ## Testado (`python -m pytest`)
 
 A suíte cobre concorrência, foco, limites de erros, JSON, atividade da captura e os recursos
-da 0.2.0. Resultados da validação desta versão estão descritos em [AUTONOMIA.md](AUTONOMIA.md).
+da 0.2.0 e da 0.3.0. Recursos e limites estão em [AUTONOMIA.md](AUTONOMIA.md) e
+[EQUIPAMENTOS-TREINO.md](EQUIPAMENTOS-TREINO.md).
+
+- Equipamentos: combinação de arma/escudo, duas mãos, munição, restrições de nível/vocação,
+  cargas, resistência, quantidade possuída, item desconhecido e limite da busca.
+- Treino: arma do skill, arma fraca, defesa, ficar parado/restaurar perseguição, pesca com
+  isca, magia com gasto de mana, exercício iniciado uma vez, fila, metas e falta de progresso.
+- Encerramento: restaura set e modos, inclusive no limite global da sessão; pausa quando a
+  confirmação da restauração falha. Itens e ferramentas reservados não são vendidos/depositados.
 
 - Planejador: retorno antecipado por consumo medido, ausência de aprendizado em observação/cidade,
   perda recente de vida e reserva de mana para cura.

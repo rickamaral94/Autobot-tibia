@@ -33,6 +33,11 @@ class Kind(str, Enum):
     TRADE_SELL = "trade_sell"      # payload: item, count
     CLOSE_WINDOW = "close_window"
     LOGOUT = "logout"
+    EQUIP_ITEM = "equip_item"
+    UNEQUIP_ITEM = "unequip_item"
+    SET_FIGHT_MODE = "set_fight_mode"
+    SET_MOVEMENT_MODE = "set_movement_mode"
+    USE_TOOL = "use_tool"  # explicit use-with hotkey followed by a calibrated tile click
 
 
 class Outcome(str, Enum):

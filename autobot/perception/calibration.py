@@ -159,6 +159,29 @@ class NpcReadCfg(_M):
     offers: dict[str, OfferReadCfg] = Field(default_factory=dict)
 
 
+class ModeBinding(_M):
+    hotkey: Optional[str] = None
+    point: Optional[Point] = None
+    anchor: Optional[TemplateCfg] = None
+
+    @model_validator(mode="after")
+    def actionable(self):
+        if bool(self.hotkey) == bool(self.point):
+            raise ValueError("modo exige hotkey ou ponto, exclusivamente")
+        return self
+
+
+class EquipmentSlotCfg(_M):
+    point: Point
+    anchor: TemplateCfg
+
+
+class EquipmentReadCfg(_M):
+    region: Region
+    empty_template: str
+    item_templates: dict[str, str]
+
+
 class DesktopInputCfg(_M):
     say_open_key: Optional[str] = None     # tecla para focar o chat (se necessário)
     say_send_key: str = "enter"
@@ -198,6 +221,17 @@ class Calibration(_M):
     trade_close: Optional[Point] = None
     npc_reads: list[NpcReadCfg] = Field(default_factory=list)
     message_templates: dict[str, TemplateCfg] = Field(default_factory=dict)
+    equipment_slots: dict[str, EquipmentSlotCfg] = Field(default_factory=dict)
+    equipment_reads: dict[str, EquipmentReadCfg] = Field(default_factory=dict)
+    equipment_complete: bool = False
+    fight_modes: dict[str, ModeBinding] = Field(default_factory=dict)
+    fight_mode_reads: dict[str, TemplateCfg] = Field(default_factory=dict)
+    movement_modes: dict[str, ModeBinding] = Field(default_factory=dict)
+    movement_mode_reads: dict[str, TemplateCfg] = Field(default_factory=dict)
+    tool_hotkeys: dict[str, str] = Field(default_factory=dict)
+    skill_fields: dict[str, NumericCfg] = Field(default_factory=dict)
+    skill_progress_fields: dict[str, NumericCfg] = Field(default_factory=dict)
+    charge_fields: dict[str, NumericCfg] = Field(default_factory=dict)
 
     @classmethod
     def load(cls, path) -> "Calibration":

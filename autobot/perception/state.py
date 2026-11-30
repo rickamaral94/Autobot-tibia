@@ -82,6 +82,11 @@ class StateFrame(Record):
     experience: Optional[Count] = None
     supplies: Optional[dict[str, Count]] = None
     skills: Optional[dict[str, Count]] = None
+    skill_progress: Optional[dict[str, Annotated[float, Field(ge=0, le=100)]]] = None
+    equipment: Optional[dict[str, str]] = None
+    fight_mode: Optional[Literal["defensive", "balanced", "offensive"]] = None
+    item_charges: Optional[dict[str, Count]] = None
+    movement_mode: Optional[Literal["stand", "chase"]] = None
     stamina_min: Optional[Count] = None
     target: Optional[str] = None
     conditions: Optional[list[str]] = None
