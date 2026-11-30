@@ -284,8 +284,9 @@ class Controller:
                 return True
             return False
         # percepção inconsistente
-        if not health.is_ok("ui", "vitals", "position"):
-            self._pause("percepcao", f"leitura inconsistente: {health.why('ui', 'vitals', 'position')}")
+        groups = ("ui", "vitals") if p.session.mode == "manutencao" else ("ui", "vitals", "position")
+        if not health.is_ok(*groups):
+            self._pause("percepcao", f"leitura inconsistente: {health.why(*groups)}")
             return False
         # emergência (com histerese)
         hp = ctx.hp_pct()
@@ -317,6 +318,13 @@ class Controller:
     # ------------------------------------------------------------ handlers
     def _h_preparar(self) -> None:
         ctx, p = self.ctx, self.bundle.profile
+        if p.session.mode == "manutencao":
+            end = self._session_end_reason()
+            if end:
+                self._go(State.ENCERRADO, f"modo manutenção: {end}")
+                return
+            self.reason = "modo manutenção: apenas cura, mana, comida e emergência"
+            return
         if not ctx.health.is_ok("inventory"):
             self.reason = f"aguardando leitura do inventário ({ctx.health.why('inventory')})"
             return

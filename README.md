@@ -1,0 +1,95 @@
+# Autobot
+
+Robô modular que controla um personagem no ciclo **preparar → ir à caça → caçar → coletar →
+vender → depositar → reabastecer → recuperar/treinar → descansar/encerrar**, com percepção,
+decisão e execução separadas, simulador para testes sem conta, e painel local em português.
+
+> **Estado atual:** funcional e testado **no simulador**. A integração com o cliente real
+> (captura de tela + teclado/mouse) está implementada, mas **não foi validada em nenhum cliente
+> ou servidor**. Não use de forma autônoma antes de cumprir o roteiro de validação em
+> [docs/STATUS.md](docs/STATUS.md). O projeto não promete funcionamento indetectável nem ausência de
+> banimento. Use apenas em servidores cujas regras permitam automação.
+
+## Limites de projeto
+
+- Sem evasão de anticheat, ocultação de processo, injeção, leitura de memória ou bypass de
+  captura. A entrada real usa eventos comuns de teclado e mouse do sistema.
+- O robô não faz login e não manipula credenciais: não pede senha, e os campos sensíveis são
+  mascarados nos registros.
+- O modo real **recusa iniciar** se o perfil do servidor não declarar `automation_allowed: true`.
+  Ele começa sempre em **modo observação** e só envia comandos quando a janela ativa corresponde
+  ao título configurado.
+- Preços, cooldowns, magias, pesos e diálogos vêm dos perfis. Um campo sem valor confirmado fica
+  `null`, e o módulo que depende dele se recusa a agir.
+
+## Instalação
+
+Requer Python 3.10 ou mais recente.
+
+```bash
+git clone https://github.com/rickamaral94/Autobot-tibia.git
+cd Autobot-tibia
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+`mss` (captura) e `pynput` (teclado, mouse e tecla global) só são usados no modo real. No Linux,
+a verificação de foco usa `xdotool` (`sudo apt install xdotool`).
+
+## Uso rápido
+
+```bash
+python -m autobot ambiente                 # SO, Python, dependências disponíveis
+python -m autobot validar                  # valida perfil, servidor e rotas (perfil do simulador)
+python -m autobot simular --minutos 30     # sessão simulada sem interface + resumo e métricas
+python -m autobot painel                   # painel em http://127.0.0.1:8765 (simulador)
+python -m pytest                           # 55 testes
+```
+
+Opções do painel: `--velocidade 4` (acelera o simulador), `--perfil caminho.yaml`,
+`--modo real --calibracao arquivo.yaml [--estado estado.json]`.
+
+### Painel
+
+| Aba | Conteúdo |
+|---|---|
+| Painel | Iniciar, pausar, retomar, parar e reiniciar; botão **EMERGÊNCIA**; modo observação; estado atual e motivo; última decisão com os comandos enviados; barras de vida e mana com confiança; confiança por grupo de leitura e motivos; suprimentos, capacidade e dinheiro; métricas e sugestões; alertas; histórico de estados; mapa do simulador |
+| Perfil e regras | Editor por formulário (cura, ataques, alvos, suprimentos, loot e demais seções) e editor YAML, com validação e backup automático. Edita também o perfil do servidor |
+| Rotas | Editor de waypoints (andar, mudar de andar, usar, esperar, falar, NPC, rótulo), reordenação e gravador de rota |
+| Calibração | Captura ou carrega uma imagem, permite arrastar regiões, amostrar cores e recortar templates, testa a leitura e salva |
+| Registro | Histórico de observações, decisões, comandos e resultados, com filtro |
+
+A tecla global de emergência (padrão `F12`, configurável em `safety.emergency_hotkey`) é
+registrada no modo real via `pynput`. Ela desativa o envio de comandos na hora e encerra a sessão.
+
+## Estrutura
+
+```
+autobot/
+  core/        tipos (Obs com confiança/horário), comandos, árbitro, controlador (FSM), procedimentos, log
+  config/      modelos pydantic dos perfis + carregamento/validação cruzada
+  perception/  validador de consistência, calibração, leitura de tela, fonte JSON, composição
+  modules/     cura, combate, navegação/gravador, loot, comércio/depósito/market, treino/descanso/métricas
+  io/          teclado/mouse, foco da janela, tecla global de emergência
+  sim/         mundo simulado, cenário fictício, adaptadores falsos, harness de teste
+  ui/          servidor HTTP local + página única do painel
+  runtime.py   laço em thread + watchdog
+profiles/      perfis de servidor, personagem e rotas (simulador + modelos para servidor real)
+tests/         testes unitários e de fluxos críticos
+docs/          arquitetura, percepção/calibração, status de validação
+```
+
+Detalhes: [docs/ARQUITETURA.md](docs/ARQUITETURA.md) · [docs/PERCEPCAO.md](docs/PERCEPCAO.md) ·
+[docs/PERFIS.md](docs/PERFIS.md) · [docs/STATUS.md](docs/STATUS.md)
+
+## Escolha da stack
+
+- **Python**: ecossistema maduro para visão computacional (numpy/Pillow), captura (`mss`) e
+  entrada (`pynput`) em Windows, Linux e macOS. Também permite testes rápidos e determinísticos.
+- **pydantic + YAML**: perfis legíveis e editáveis, com validação forte, mensagens de erro claras
+  e regras cruzadas (zonas proibidas, itens protegidos, histerese).
+- **Painel web local (biblioteca padrão + JS puro)**: dispensa dependências de GUI (o Tk nem
+  sempre vem instalado), roda igual em qualquer SO e é testável com navegador headless. Escuta
+  só em `127.0.0.1`, e toda alteração exige um token de sessão.
+- **numpy puro para leitura de imagem**: correlação normalizada e máscaras de cor bastam para
+  barras, ícones e templates, sem exigir OpenCV.

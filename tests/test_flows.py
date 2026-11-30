@@ -368,3 +368,67 @@ def test_suggestions_do_not_change_profile():
     h.run(10 * 60)
     h.ctrl.metrics.suggestions()
     assert h.bundle.profile.model_dump() == before
+
+
+# ------------------------------------------------------- banco / distância
+def test_gold_deposit_via_bank_dialogue():
+    def pmut(p, s):
+        p.trade.deposit_gold = True
+        p.trade.keep_gold = 0
+        p.loot.deposit = ["gema_sim"]
+    def mut(sc):
+        sc["character"]["inventory"]["gema_sim"] = 2
+        sc["character"]["inventory"].update({"pocao_vida_sim": 25, "pocao_mana_sim": 15, "comida_sim": 4})
+    h = make_harness(profile_mut=pmut, scenario_mut=mut)
+    money = h.world.money
+    h.run(120, until=lambda x: x.ctrl.state.value == "IR_PARA_CACA")
+    assert h.world.depot.get("gema_sim") == 2
+    assert h.world.bank == money and h.world.money == 0
+
+
+def test_distance_stance_keeps_distance():
+    def pmut(p, s):
+        p.targeting.stance = "distance"
+        p.targeting.keep_distance = 3
+        p.attacks[0].range = 4
+        p.attacks[0].min_mana = 20
+    def mut(sc):
+        sc["hotkeys"]["F5"]["range"] = 4
+        sc["character"]["mana_max"] = 1000
+        sc["character"]["mana"] = 1000
+        sc["spawns"] = [{"type": "troll_sim", "pos": [20, 5, 8], "respawn": 999}]
+        sc["creature_types"]["troll_sim"]["speed"] = 999
+    h = make_harness(profile_mut=pmut, scenario_mut=mut, start=False)
+    h.world.pos = Position(15, 5, 8)
+    h.ctrl.start()
+    dists = []
+    def track(x):
+        for c in x.world.creatures.values():
+            if not c.is_player:
+                dists.append(c.pos.dist(x.world.pos))
+        return x.world.stats.kills > 0
+    h.run(60, until=track)
+    assert h.world.stats.kills == 1
+    assert min(dists) >= 2      # nunca encostou no alvo
+
+
+def test_maintenance_mode_heals_without_position():
+    def pmut(p, s):
+        p.session.mode = "manutencao"
+    h = make_harness(profile_mut=pmut, start=False)
+    h.world.pos = Position(20, 5, 8)
+    h.ctrl.start()
+
+    orig = h.perception.read
+    from autobot.core.types import Obs
+
+    def no_pos():
+        s = orig()
+        s.position = Obs.unknown(s.ts)
+        return s
+    h.perception.read = no_pos
+    h.world.hp = 150
+    h.run(20)
+    assert h.ctrl.state.value in ("PREPARAR", "EMERGENCIA")
+    assert sent(h, source="cura")
+    assert not sent(h, kind="walk_to")

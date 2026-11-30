@@ -284,6 +284,9 @@ class RestCfg(_M):
 
 
 class SessionCfg(_M):
+    # ciclo: ciclo completo; manutencao: somente cura/mana/comida/emergência (útil para validar
+    # a percepção de vida/mana no cliente real antes de qualquer outra automação)
+    mode: Literal["ciclo", "manutencao"] = "ciclo"
     max_duration_min: float = 120
     max_hunt_minutes_without_kill: float = 10
     stop_on_player_seen: bool = False

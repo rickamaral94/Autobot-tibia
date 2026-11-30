@@ -1,0 +1,8 @@
+pydantic>=2.5
+PyYAML>=6
+numpy>=1.24
+Pillow>=10
+pytest>=8
+# somente para o cliente real:
+mss>=9
+pynput>=1.7
