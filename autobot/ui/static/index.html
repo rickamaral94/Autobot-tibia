@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autobot — Painel</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#1c2330;--mut:#5d6778;--line:#dde1e7;--acc:#2457c5;--ok:#1d8a4a;--warn:#b7791f;--bad:#c53030;--hp:#d64545;--mp:#3b6fd6}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e6e9ef;--mut:#9aa4b5;--line:#2c3340;--acc:#6b9bff;--ok:#43c17a;--warn:#e0a94a;--bad:#ff6b6b;--hp:#e25b5b;--mp:#5b8cf0}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0 12px 0 0}
+nav button{background:none;border:0;color:var(--mut);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on{background:var(--bg);color:var(--fg);font-weight:600}
+main{padding:16px;max-width:1300px;margin:auto}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:0 0 8px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--fg);padding:7px 12px;border-radius:7px;cursor:pointer;font:inherit}
+.btn:hover{border-color:var(--acc)}.btn.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.btn.bad{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.state{font-size:22px;font-weight:700}.mut{color:var(--mut)}.small{font-size:12px}
+.bar{height:16px;background:var(--line);border-radius:5px;overflow:hidden;position:relative}
+.bar>i{display:block;height:100%}.bar>span{position:absolute;inset:0;font-size:11px;text-align:center;line-height:16px;color:#fff;text-shadow:0 0 2px #000}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:12px}
+.tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:12px;border:1px solid var(--line)}
+.tag.ok{color:var(--ok);border-color:var(--ok)}.tag.bad{color:var(--bad);border-color:var(--bad)}.tag.warn{color:var(--warn);border-color:var(--warn)}
+.scroll{max-height:320px;overflow:auto}
+#metr td{word-break:break-word}#metr table{table-layout:fixed}
+pre,textarea{font:12px/1.4 ui-monospace,Consolas,monospace}
+textarea{width:100%;min-height:420px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px}
+input,select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:4px 6px;font:inherit;max-width:100%}
+input[type=number]{width:80px}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:6px 0;padding:6px 10px}legend{color:var(--mut);font-size:12px}
+.kv{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:4px 10px;align-items:center}
+.hide{display:none}
+canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:#000}
+.msg{padding:6px 10px;border-radius:6px;margin:6px 0}.msg.err{background:color-mix(in srgb,var(--bad) 15%,transparent)}.msg.ok{background:color-mix(in srgb,var(--ok) 15%,transparent)}
+@media (max-width:600px){main{padding:10px}.kv{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Autobot</h1>
+  <nav id="tabs">
+    <button data-t="painel" class="on">Painel</button>
+    <button data-t="perfil">Perfil e regras</button>
+    <button data-t="rotas">Rotas</button>
+    <button data-t="calib">Calibração</button>
+    <button data-t="registro">Registro</button>
+  </nav>
+  <span style="flex:1"></span>
+  <button class="btn bad" id="bEmerg" title="Para imediatamente e desativa o envio de comandos">EMERGÊNCIA</button>
+</header>
+<main>
+<!-- ================= PAINEL ================= -->
+<section id="t-painel">
+  <div class="grid">
+    <div class="card">
+      <h2>Controle</h2>
+      <div class="row">
+        <button class="btn pri" data-a="start">Iniciar</button>
+        <button class="btn" data-a="pause">Pausar</button>
+        <button class="btn" data-a="resume">Retomar</button>
+        <button class="btn" data-a="stop">Parar</button>
+        <button class="btn" data-a="reset" title="Recarrega perfil e reinicia (simulador: novo mundo)">Reiniciar</button>
+      </div>
+      <p class="row"><label><input type="checkbox" id="obs"> Modo observação (mostra decisões, não executa)</label></p>
+      <div class="state" id="estado">—</div>
+      <div id="motivo" class="mut"></div>
+      <div id="desativado" class="msg err hide"></div>
+      <p class="small mut" id="modo"></p>
+    </div>
+    <div class="card">
+      <h2>Vida e mana</h2>
+      <div class="small">Vida</div><div class="bar"><i id="hpb" style="background:var(--hp)"></i><span id="hpt"></span></div>
+      <div class="small" style="margin-top:6px">Mana</div><div class="bar"><i id="mpb" style="background:var(--mp)"></i><span id="mpt"></span></div>
+      <h2 style="margin-top:12px">Confiança da leitura</h2>
+      <div id="perc" class="row"></div>
+      <div id="percwhy" class="small mut"></div>
+    </div>
+    <div class="card">
+      <h2>Última decisão</h2>
+      <div id="decisao" class="small"></div>
+      <h2 style="margin-top:10px">Suprimentos</h2>
+      <table id="supp"></table>
+    </div>
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card" id="simcard"><h2>Simulador</h2><canvas id="mapa" width="400" height="120"></canvas><div id="siminfo" class="small mut"></div></div>
+    <div class="card"><h2>Métricas</h2><div id="metr" class="small"></div><h2 style="margin-top:10px">Sugestões (não aplicadas automaticamente)</h2><ul id="sug" class="small"></ul></div>
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><h2>Alertas</h2><div class="scroll small" id="alertas"></div></div>
+    <div class="card"><h2>Histórico de estados</h2><div class="scroll small"><table id="hist"></table></div></div>
+  </div>
+</section>
+
+<!-- ================= PERFIL ================= -->
+<section id="t-perfil" class="hide">
+  <div class="card">
+    <h2>Perfil do personagem</h2>
+    <p class="small mut" id="ppath"></p>
+    <div class="row">
+      <button class="btn" id="pForm">Formulário</button><button class="btn" id="pYaml">YAML</button>
+      <span style="flex:1"></span>
+      <button class="btn" id="pVal">Validar</button><button class="btn pri" id="pSave">Salvar e recarregar</button>
+    </div>
+    <p class="small mut">Pause ou pare o robô antes de salvar. Salvar pelo formulário reescreve o YAML sem os comentários; para preservá-los, edite na visão YAML. Valores de mecânica (preços, cooldowns, magias) devem ser confirmados para a sua versão e servidor.</p>
+    <div id="pmsg"></div>
+    <div id="pformbox"></div>
+    <textarea id="pyaml" class="hide" spellcheck="false"></textarea>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h2>Perfil do servidor</h2><p class="small mut" id="spath"></p>
+    <textarea id="syaml" spellcheck="false" style="min-height:260px"></textarea>
+    <div class="row"><button class="btn pri" id="sSave">Salvar servidor</button></div><div id="smsg"></div>
+  </div>
+</section>
+
+<!-- ================= ROTAS ================= -->
+<section id="t-rotas" class="hide">
+  <div class="grid">
+    <div class="card" style="grid-column:1/-1">
+      <h2>Editor de rotas</h2>
+      <div class="row">
+        <select id="rsel"></select>
+        <button class="btn" id="rAdd">+ waypoint</button>
+        <span style="flex:1"></span>
+        <label><input type="checkbox" id="rloop"> repetir (loop)</label>
+        <button class="btn pri" id="rSave">Salvar rota</button>
+      </div>
+      <p class="small mut" id="rpath"></p>
+      <div id="rmsg"></div>
+      <div style="overflow:auto"><table id="rtab"></table></div>
+    </div>
+    <div class="card">
+      <h2>Gravador</h2>
+      <p class="small mut">Grava a posição observada enquanto você (ou o robô) anda. Revise sempre os waypoints de mudança de andar: o tile exato da escada não é observável.</p>
+      <div class="row"><input id="recname" value="gravada" size="12"><label>passo <input id="recstep" type="number" value="4"></label>
+      <button class="btn" id="recStart">Gravar</button><button class="btn" id="recStop">Parar e carregar no editor</button></div>
+      <pre id="recview" class="small scroll"></pre>
+    </div>
+    <div class="card" id="rmapcard"><h2>Mapa (simulador)</h2><canvas id="rmapa" width="400" height="120"></canvas></div>
+  </div>
+</section>
+
+<!-- ================= CALIBRAÇÃO ================= -->
+<section id="t-calib" class="hide">
+  <div class="card">
+    <h2>Calibração de interface e resolução</h2>
+    <div class="row">
+      <button class="btn" id="cCap">Capturar tela</button>
+      <label class="btn">Carregar imagem<input type="file" id="cFile" accept="image/*" class="hide"></label>
+      <select id="cField"></select>
+      <select id="cMode"><option value="regiao">arrastar: definir região</option><option value="cor">clicar: amostrar cor</option></select>
+      <button class="btn" id="cTpl">Recortar região como template</button>
+      <button class="btn" id="cTest">Testar leitura</button>
+      <button class="btn pri" id="cSave">Salvar calibração</button>
+    </div>
+    <p class="small mut">Fluxo: capture a tela com o cliente aberto → escolha o campo → arraste sobre a barra/área → para barras, troque para "amostrar cor" e clique na parte cheia → teste a leitura e confira os percentuais com o cliente. Âncora da interface: escolha um elemento que nunca muda e recorte como template.</p>
+    <div id="cmsg"></div>
+    <div style="overflow:auto"><canvas id="ccanvas" width="10" height="10"></canvas></div>
+    <div class="grid" style="margin-top:10px">
+      <div><h2>Calibração (JSON; salva como YAML)</h2><textarea id="cyaml" spellcheck="false" style="min-height:300px"></textarea></div>
+      <div><h2>Resultado do teste</h2><pre id="cres" class="scroll small"></pre></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= REGISTRO ================= -->
+<section id="t-registro" class="hide">
+  <div class="card">
+    <h2>Histórico de ações e eventos</h2>
+    <div class="row"><select id="lcat"><option value="">todas</option><option>comando</option><option>estado</option><option>alerta</option><option>resultado</option><option>observacao</option><option>comercio</option><option>loot</option><option>navegacao</option><option>decisao</option><option>config</option></select>
+    <button class="btn" id="lRef">Atualizar</button><label><input type="checkbox" id="lAuto" checked> atualizar automaticamente</label></div>
+    <div class="scroll" style="max-height:70vh"><table id="ltab"></table></div>
+  </div>
+</section>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  const ct = r.headers.get("content-type") || "";
+  const j = ct.includes("json") ? await r.json() : await r.blob();
+  if (!r.ok) throw new Error(j.erro || r.status);
+  return j;
+}
+function msg(el, text, ok) { el.innerHTML = `<div class="msg ${ok ? "ok" : "err"}">${esc(text)}</div>`; }
+
+// ---------------- abas
+let tab = "painel";
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("main>section").forEach(s => s.classList.add("hide"));
+  tab = b.dataset.t; $("#t-" + tab).classList.remove("hide");
+  if (tab === "perfil") loadProfile(); if (tab === "rotas") loadRoutes(); if (tab === "calib") loadCalib(); if (tab === "registro") loadLog();
+});
+
+// ---------------- painel
+document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => api("/api/control", {action: b.dataset.a}).catch(e => alert(e.message)));
+$("#bEmerg").onclick = () => api("/api/control", {action: "emergency"});
+$("#obs").onchange = e => api("/api/control", {action: e.target.checked ? "observe_on" : "observe_off"});
+let lastStatus = null;
+function bar(id, pct, conf) {
+  const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+  $("#" + id + "b").style.width = v + "%";
+  $("#" + id + "t").textContent = pct == null ? "desconhecido" : `${pct.toFixed(0)}%  (confiança ${conf == null ? "?" : conf.toFixed(2)})`;
+}
+function drawMap(cv, sim, route) {
+  if (!sim) return;
+  const rows = sim.mapa, W = rows[0].length, H = rows.length, s = Math.max(4, Math.floor(Math.min((cv.parentElement.clientWidth || 400) - 30, 600) / W));
+  cv.width = W * s; cv.height = H * s;
+  const g = cv.getContext("2d"), col = {"#": "#444", ".": "#2a3b2a", "P": "#2a3550", "~": "#a33"};
+  rows.forEach((r, y) => [...r].forEach((ch, x) => { g.fillStyle = col[ch] || "#2a3b2a"; g.fillRect(x * s, y * s, s - 1, s - 1); }));
+  (sim.zonas || []).forEach(z => { g.strokeStyle = "#f55"; g.strokeRect(z[0] * s, z[1] * s, (z[2] - z[0] + 1) * s, (z[3] - z[1] + 1) * s); });
+  sim.corpos.forEach(c => { g.fillStyle = "#986"; g.fillRect(c[0] * s + s / 4, c[1] * s + s / 4, s / 2, s / 2); });
+  if (route) route.filter(w => w.pos && w.pos[2] === sim.z).forEach((w, i) => { g.fillStyle = "#ff0"; g.fillRect(w.pos[0] * s + s / 3, w.pos[1] * s + s / 3, s / 3, s / 3); });
+  sim.criaturas.forEach(c => { g.fillStyle = c.jogador ? "#0cf" : (c.nome.startsWith("dragao") ? "#f0f" : "#e44"); g.beginPath(); g.arc(c.x * s + s / 2, c.y * s + s / 2, s / 2.4, 0, 7); g.fill(); });
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(sim.pos[0] * s + s / 2, sim.pos[1] * s + s / 2, s / 2.2, 0, 7); g.fill();
+}
+async function poll() {
+  try {
+    const st = await api("/api/status"); lastStatus = st;
+    $("#estado").textContent = st.estado + (st.pausa ? ` (${st.pausa})` : "");
+    $("#motivo").textContent = st.motivo;
+    $("#obs").checked = st.observacao;
+    const d = $("#desativado"); d.classList.toggle("hide", !st.execucao_desativada); d.textContent = "Execução desativada: " + (st.execucao_desativada || "");
+    $("#modo").textContent = `Modo: ${st.modo === "sim" ? "simulador" : "cliente real"} · perfil: ${st.perfil} · ${st.tempo_no_estado}s no estado` + (st.watchdog ? " · WATCHDOG DISPARADO" : "") + (st.erro_laco ? " · erro: " + st.erro_laco : "");
+    const sn = st.snapshot || {};
+    bar("hp", st.vida_pct, sn.hp && sn.hp.confidence); bar("mp", st.mana_pct, sn.mana && sn.mana.confidence);
+    const pc = st.percepcao || {ok: {}, reasons: {}};
+    $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : "bad"}">${g}</span>`).join(" ");
+    $("#percwhy").textContent = Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
+    const ld = st.ultima_decisao || {};
+    $("#decisao").innerHTML = ld.t != null ? `<b>t=${ld.t}s · ${esc(ld.estado)}</b><br>${esc(ld.motivo)}<ul>${(ld.comandos || []).map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : "nenhuma ação ainda";
+    const sup = sn.supplies && sn.supplies.value;
+    $("#supp").innerHTML = sup ? "<tr><th>item</th><th>qtd</th></tr>" + Object.entries(sup).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")
+      + `<tr><td>capacidade livre</td><td>${sn.capacity.value ?? "?"}</td></tr><tr><td>dinheiro</td><td>${sn.money.value ?? "?"}</td></tr>` : "<tr><td>inventário desconhecido</td></tr>";
+    const m = st.metricas || {};
+    $("#metr").innerHTML = `<table>${Object.entries(m).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("")}<tr><td>abates</td><td>${st.abates}</td></tr><tr><td>gasto na sessão</td><td>${st.gasto_sessao}</td></tr></table>`;
+    $("#sug").innerHTML = (st.sugestoes || []).map(s => `<li>${esc(s)}</li>`).join("") || "<li class='mut'>sem sugestões</li>";
+    $("#alertas").innerHTML = (st.alertas || []).slice().reverse().map(a => `<div><span class="tag ${a.level === "critico" ? "bad" : "warn"}">${a.level}</span> t=${a.t} ${esc(a.msg)}</div>`).join("") || "<span class='mut'>nenhum</span>";
+    $("#hist").innerHTML = (st.historico || []).slice().reverse().map(h => `<tr><td>${h[0]}</td><td>${h[1]} → <b>${h[2]}</b></td><td>${esc(h[3])}</td></tr>`).join("");
+    $("#simcard").classList.toggle("hide", !st.sim); $("#rmapcard").classList.toggle("hide", !st.sim);
+    if (st.sim) { if (tab === "painel") drawMap($("#mapa"), st.sim); $("#siminfo").textContent = `t=${st.sim.tempo}s · andar ${st.sim.z} · pos ${st.sim.pos} · depósito ${JSON.stringify(st.sim.deposito)}`;
+      if (tab === "rotas") drawMap($("#rmapa"), st.sim, route && route.waypoints); }
+    if (st.gravando_rota) $("#recview").textContent = JSON.stringify(st.gravando_rota.waypoints, null, 0).replace(/},/g, "},\n");
+  } catch (e) { $("#motivo").textContent = "sem conexão com o robô: " + e.message; }
+}
+setInterval(poll, 600); poll();
+
+// ---------------- editor genérico (perfil)
+let pdata = null, pmode = "form";
+function parseScalar(s, old) {
+  if (s === "") return null;
+  if (typeof old === "number" || (old === null && /^-?\d+(\.\d+)?$/.test(s))) { const n = Number(s); return isNaN(n) ? s : n; }
+  return s;
+}
+function scalarInput(v, set) {
+  if (typeof v === "boolean") { const i = document.createElement("input"); i.type = "checkbox"; i.checked = v; i.onchange = () => set(i.checked); return i; }
+  const i = document.createElement("input"); i.value = v ?? ""; if (v === null) i.placeholder = "vazio (desconhecido)";
+  if (typeof v === "number") i.type = "number", i.step = "any";
+  i.onchange = () => set(parseScalar(i.value, v)); return i;
+}
+function isScalar(v) { return v === null || ["string", "number", "boolean"].includes(typeof v); }
+function render(v, set, label) {
+  if (isScalar(v)) return scalarInput(v, set);
+  if (Array.isArray(v) && v.every(isScalar)) {
+    const i = document.createElement("input"); i.value = v.join(", "); i.size = 50;
+    i.onchange = () => set(i.value.split(",").map(x => x.trim()).filter(x => x).map(x => /^-?\d+(\.\d+)?$/.test(x) ? Number(x) : x)); return i;
+  }
+  if (Array.isArray(v)) {
+    const box = document.createElement("div"); box.style.overflow = "auto";
+    const draw = () => {
+      const keys = [...new Set(v.flatMap(o => Object.keys(o)))];
+      const t = document.createElement("table");
+      t.innerHTML = "<tr>" + keys.map(k => `<th>${esc(k)}</th>`).join("") + "<th></th></tr>";
+      v.forEach((o, ri) => {
+        const tr = document.createElement("tr");
+        keys.forEach(k => { const td = document.createElement("td"); const cur = o[k] === undefined ? null : o[k];
+          if (isScalar(cur)) td.appendChild(scalarInput(cur, nv => { if (nv === null) delete o[k]; else o[k] = nv; }));
+          else { const i = document.createElement("input"); i.value = JSON.stringify(cur); i.onchange = () => { try { o[k] = JSON.parse(i.value); } catch { alert("JSON inválido em " + k); } }; td.appendChild(i); }
+          tr.appendChild(td); });
+        const td = document.createElement("td"); const del = document.createElement("button"); del.className = "btn"; del.textContent = "remover";
+        del.onclick = () => { v.splice(ri, 1); draw(); }; td.appendChild(del); tr.appendChild(td); t.appendChild(tr);
+      });
+      const add = document.createElement("button"); add.className = "btn"; add.textContent = "+ linha";
+      add.onclick = () => { v.push(v.length ? JSON.parse(JSON.stringify(v[v.length - 1])) : {}); draw(); };
+      box.replaceChildren(t, add);
+    }; draw(); return box;
+  }
+  const fs = document.createElement("fieldset"); if (label) { const lg = document.createElement("legend"); lg.textContent = label; fs.appendChild(lg); }
+  const kv = document.createElement("div"); kv.className = "kv";
+  const draw = () => { kv.replaceChildren();
+    Object.keys(v).forEach(k => { const val = v[k];
+      if (isScalar(val) || (Array.isArray(val) && val.every(isScalar))) { const l = document.createElement("label"); l.textContent = k; kv.appendChild(l); kv.appendChild(render(val, nv => v[k] = nv)); }
+      else { const wrap = document.createElement("div"); wrap.style.gridColumn = "1/-1"; wrap.appendChild(render(val, nv => v[k] = nv, k)); kv.appendChild(wrap); } });
+    const vals = Object.values(v);
+    if (vals.length && vals.every(x => x && typeof x === "object" && !Array.isArray(x))) {
+      const add = document.createElement("button"); add.className = "btn"; add.textContent = "+ chave"; add.style.gridColumn = "1/-1";
+      add.onclick = () => { const k = prompt("Nome da nova chave (ex.: nome do item ou criatura)"); if (k && !(k in v)) { v[k] = JSON.parse(JSON.stringify(vals[0])); draw(); } };
+      kv.appendChild(add);
+    } };
+  draw(); fs.appendChild(kv); return fs;
+}
+async function loadProfile() {
+  const p = await api("/api/profile"); pdata = p.data;
+  $("#ppath").textContent = p.path; $("#pyaml").value = p.yaml; $("#spath").textContent = p.server_path; $("#syaml").value = p.server_yaml;
+  $("#pformbox").replaceChildren(render(pdata, null));
+  if (p.warnings.length) $("#pmsg").innerHTML = "<div class='msg err'><b>Avisos:</b><ul>" + p.warnings.map(w => `<li>${esc(w)}</li>`).join("") + "</ul></div>"; else $("#pmsg").innerHTML = "";
+}
+function setPMode(m) { pmode = m; $("#pformbox").classList.toggle("hide", m !== "form"); $("#pyaml").classList.toggle("hide", m !== "yaml"); }
+$("#pForm").onclick = () => setPMode("form"); $("#pYaml").onclick = () => setPMode("yaml");
+const pbody = () => pmode === "form" ? {data: pdata} : {yaml: $("#pyaml").value};
+$("#pVal").onclick = async () => { try { const r = await api("/api/profile/validate", pbody()); msg($("#pmsg"), "Válido. " + (r.warnings.length ? "Avisos: " + r.warnings.join(" | ") : "Sem avisos."), true); } catch (e) { msg($("#pmsg"), e.message); } };
+$("#pSave").onclick = async () => { try { await api("/api/profile/save", pbody()); msg($("#pmsg"), "Salvo (backup criado) e recarregado.", true); loadProfile(); } catch (e) { msg($("#pmsg"), e.message); } };
+$("#sSave").onclick = async () => { try { await api("/api/server/save", {yaml: $("#syaml").value}); msg($("#smsg"), "Servidor salvo.", true); } catch (e) { msg($("#smsg"), e.message); } };
+
+// ---------------- rotas
+let routes = {}, route = null, rlog = null;
+const WTYPES = ["walk", "floor_change", "use", "wait", "say", "npc", "label"];
+async function loadRoutes() {
+  routes = await api("/api/routes"); const sel = $("#rsel"); const cur = sel.value;
+  sel.innerHTML = Object.keys(routes).map(k => `<option>${k}</option>`).join(""); if (cur) sel.value = cur; pickRoute();
+}
+function pickRoute() { rlog = $("#rsel").value; route = JSON.parse(JSON.stringify(routes[rlog].route)); $("#rpath").textContent = routes[rlog].path; $("#rloop").checked = !!route.loop; drawRoute(); }
+$("#rsel").onchange = pickRoute;
+function drawRoute() {
+  const t = $("#rtab"); t.innerHTML = "<tr><th>#</th><th>tipo</th><th>x</th><th>y</th><th>z</th><th>andar esperado</th><th>segundos</th><th>texto / falas (,)</th><th>tolerância</th><th></th></tr>";
+  route.waypoints.forEach((w, i) => {
+    const tr = document.createElement("tr"); tr.innerHTML = `<td>${i}</td>`;
+    const cell = el => { const td = document.createElement("td"); td.appendChild(el); tr.appendChild(td); };
+    const s = document.createElement("select"); s.innerHTML = WTYPES.map(x => `<option ${x === w.type ? "selected" : ""}>${x}</option>`).join(""); s.onchange = () => w.type = s.value; cell(s);
+    [0, 1, 2].forEach(k => { const inp = document.createElement("input"); inp.type = "number"; inp.value = w.pos ? w.pos[k] : ""; inp.onchange = () => { w.pos = w.pos || [0, 0, 7]; w.pos[k] = Number(inp.value); }; cell(inp); });
+    const num = key => { const inp = document.createElement("input"); inp.type = "number"; inp.step = "any"; inp.value = w[key] ?? ""; inp.onchange = () => { if (inp.value === "") delete w[key]; else w[key] = Number(inp.value); }; return inp; };
+    cell(num("expect_z")); cell(num("seconds"));
+    const tx = document.createElement("input"); tx.value = w.type === "npc" ? (w.lines || []).join(", ") : (w.text || w.name || "");
+    tx.onchange = () => { if (w.type === "npc") w.lines = tx.value.split(",").map(x => x.trim()).filter(x => x); else if (w.type === "label") w.name = tx.value; else if (tx.value) w.text = tx.value; else delete w.text; }; cell(tx);
+    cell(num("tolerance"));
+    const td = document.createElement("td");
+    [["↑", -1], ["↓", 1]].forEach(([l, d]) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = l; b.onclick = () => { const j = i + d; if (j < 0 || j >= route.waypoints.length) return; [route.waypoints[i], route.waypoints[j]] = [route.waypoints[j], route.waypoints[i]]; drawRoute(); }; td.appendChild(b); });
+    const del = document.createElement("button"); del.className = "btn"; del.textContent = "✕"; del.onclick = () => { route.waypoints.splice(i, 1); drawRoute(); }; td.appendChild(del);
+    tr.appendChild(td); t.appendChild(tr);
+  });
+}
+$("#rAdd").onclick = () => { const last = route.waypoints[route.waypoints.length - 1]; const pos = lastStatus && lastStatus.snapshot && lastStatus.snapshot.position.value; route.waypoints.push({type: "walk", pos: pos || (last && last.pos ? [...last.pos] : [0, 0, 7])}); drawRoute(); };
+$("#rloop").onchange = e => route.loop = e.target.checked;
+$("#rSave").onclick = async () => { try { await api("/api/routes/save", {logical: rlog, route}); msg($("#rmsg"), "Rota salva (backup criado).", true); loadRoutes(); } catch (e) { msg($("#rmsg"), e.message); } };
+$("#recStart").onclick = () => api("/api/record", {action: "start", name: $("#recname").value, min_step: Number($("#recstep").value)}).catch(e => alert(e.message));
+$("#recStop").onclick = async () => { const r = await api("/api/record", {action: "stop"}); if (r.route && route && confirm("Substituir os waypoints da rota selecionada pelos gravados? (só salva ao clicar em Salvar rota)")) { route.waypoints = r.route.waypoints; drawRoute(); } };
+
+// ---------------- calibração
+let calib = null, cimg = null, cscale = 1, drag = null;
+const FIELDS = {"hp_bar": "bar", "mana_bar": "bar", "ui_anchor": "tpl", "login_screen": "tpl", "death_dialog": "tpl", "battle_list": "bl", "game_view": "gv", "minimap": "mm", "capture_region": "reg"};
+$("#cField").innerHTML = Object.keys(FIELDS).map(k => `<option>${k}</option>`).join("");
+async function loadCalib() {
+  const c = await api("/api/calibration");
+  calib = c.data || {name: "minha_calibracao", resolution: [0, 0], players_detectable: false, verified: false};
+  syncToText(); $("#cmsg").innerHTML = c.path ? "" : "<div class='msg err'>Nenhum arquivo de calibração definido: será salvo em calibration/calibracao.yaml</div>";
+  if (c.tem_imagem) loadImage();
+}
+function syncFromText() { try { calib = JSON.parse($("#cyaml").value); return true; } catch { return false; } }
+function syncToText() { $("#cyaml").value = JSON.stringify(calib, null, 2); }
+async function loadImage() {
+  const blob = await api("/api/calibration/image"); const img = new Image(); img.onload = () => { cimg = img; if (syncFromText()) { calib.resolution = [img.width, img.height]; syncToText(); } drawCalib(); }; img.src = URL.createObjectURL(blob);
+}
+function regionOf(f) { const v = calib[f]; if (!v) return null; return FIELDS[f] === "reg" ? v : v.region; }
+function drawCalib() {
+  if (!cimg) return; const cv = $("#ccanvas"); cscale = Math.min(1, (cv.parentElement.clientWidth - 10) / cimg.width);
+  cv.width = cimg.width * cscale; cv.height = cimg.height * cscale; const g = cv.getContext("2d"); g.drawImage(cimg, 0, 0, cv.width, cv.height);
+  Object.keys(FIELDS).forEach(f => { const r = regionOf(f); if (!r) return; g.strokeStyle = f === $("#cField").value ? "#ff0" : "#0f0"; g.lineWidth = 2; g.strokeRect(r.x * cscale, r.y * cscale, r.w * cscale, r.h * cscale); g.fillStyle = "#0f0"; g.font = "11px sans-serif"; g.fillText(f, r.x * cscale, r.y * cscale - 2); });
+  if (drag && drag.w) { g.strokeStyle = "#ff0"; g.strokeRect(drag.x * cscale, drag.y * cscale, drag.w * cscale, drag.h * cscale); }
+}
+const cpos = e => { const r = $("#ccanvas").getBoundingClientRect(); return [Math.round((e.clientX - r.left) / cscale), Math.round((e.clientY - r.top) / cscale)]; };
+$("#ccanvas").onmousedown = e => { if (!cimg) return; const [x, y] = cpos(e);
+  if ($("#cMode").value === "cor") { sampleColor(x, y); return; } drag = {x0: x, y0: y, x, y, w: 0, h: 0}; };
+$("#ccanvas").onmousemove = e => { if (!drag) return; const [x, y] = cpos(e); drag.x = Math.min(x, drag.x0); drag.y = Math.min(y, drag.y0); drag.w = Math.abs(x - drag.x0); drag.h = Math.abs(y - drag.y0); drawCalib(); };
+$("#ccanvas").onmouseup = () => { if (!drag) return; if (!syncFromText()) { alert("Texto da calibração não é JSON válido"); drag = null; return; }
+  const f = $("#cField").value, kind = FIELDS[f], r = {x: drag.x, y: drag.y, w: Math.max(1, drag.w), h: Math.max(1, drag.h)}; drag = null;
+  if (kind === "reg") calib[f] = r;
+  else { calib[f] = calib[f] || {}; calib[f].region = r;
+    if (kind === "bar") calib[f].fill = calib[f].fill || [];
+    if (kind === "tpl") calib[f].file = calib[f].file || f + ".png", calib[f].threshold = calib[f].threshold || 0.9;
+    if (kind === "bl") Object.assign(calib[f], Object.assign({row_height: 22, max_rows: 8, bar_y: 18, bar_x0: 22, bar_x1: r.w - 4, bar_colors: []}, calib[f]));
+    if (kind === "gv") Object.assign(calib[f], Object.assign({tiles_x: 15, tiles_y: 11, bar_colors: [], bar_min_len: 6}, calib[f]));
+    if (kind === "mm") calib[f].pixels_per_tile = calib[f].pixels_per_tile || 1;
+  }
+  syncToText(); drawCalib(); };
+function sampleColor(x, y) {
+  if (!syncFromText()) return alert("Texto da calibração não é JSON válido");
+  const c = document.createElement("canvas"); c.width = cimg.width; c.height = cimg.height; const g = c.getContext("2d"); g.drawImage(cimg, 0, 0);
+  const p = g.getImageData(x, y, 1, 1).data, f = $("#cField").value, kind = FIELDS[f];
+  const key = kind === "bar" ? "fill" : (kind === "bl" || kind === "gv") ? "bar_colors" : null;
+  if (!key || !calib[f]) return alert("Defina primeiro a região deste campo (barra, battle list ou tela de jogo)");
+  calib[f][key] = calib[f][key] || []; if (!calib[f][key].some(c => c.rgb.join() === [p[0], p[1], p[2]].join())) calib[f][key].push({rgb: [p[0], p[1], p[2]], tol: 40}); syncToText(); msg($("#cmsg"), `cor (${p[0]},${p[1]},${p[2]}) adicionada a ${f}.${key}`, true);
+}
+$("#cField").onchange = drawCalib;
+$("#cFile").onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = async () => { await api("/api/calibration/upload", {png_base64: rd.result}); loadImage(); }; rd.readAsDataURL(f); };
+$("#cCap").onclick = async () => { try { await api("/api/calibration/capture", {}); loadImage(); } catch (e) { msg($("#cmsg"), e.message); } };
+$("#cTest").onclick = async () => { try { const r = await api("/api/calibration/test", {yaml: $("#cyaml").value}); $("#cres").textContent = JSON.stringify(r, null, 2); } catch (e) { msg($("#cmsg"), e.message); } };
+$("#cSave").onclick = async () => { try { const r = await api("/api/calibration/save", {yaml: $("#cyaml").value}); msg($("#cmsg"), "Salvo em " + r.path, true); } catch (e) { msg($("#cmsg"), e.message); } };
+$("#cTpl").onclick = async () => { if (!syncFromText()) return; const f = $("#cField").value; const c = calib[f]; if (!c || !c.region || !c.file) return alert("Selecione um campo de template (ui_anchor, login_screen, death_dialog) com região definida");
+  try { await api("/api/calibration/template", {region: c.region, file: c.file}); msg($("#cmsg"), "Template salvo: " + c.file, true); } catch (e) { msg($("#cmsg"), e.message); } };
+
+// ---------------- registro
+async function loadLog() {
+  const rows = await api("/api/log?n=400&cat=" + encodeURIComponent($("#lcat").value));
+  $("#ltab").innerHTML = "<tr><th>t</th><th>categoria</th><th>nível</th><th>mensagem</th></tr>" + rows.slice().reverse().map(r => `<tr><td>${r.t}</td><td>${r.cat}</td><td>${r.level}</td><td>${esc(r.msg)}</td></tr>`).join("");
+}
+$("#lRef").onclick = loadLog; $("#lcat").onchange = loadLog;
+setInterval(() => { if (tab === "registro" && $("#lAuto").checked) loadLog(); }, 2000);
+</script>
+</body>
+</html>

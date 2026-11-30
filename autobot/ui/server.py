@@ -1,0 +1,294 @@
+"""Painel local (HTTP somente em 127.0.0.1) com API JSON.
+
+Escolha: servidor da biblioteca padrão + página única em JS puro, sem dependências
+extras e funcionando em Windows/Linux/macOS. Toda requisição que altera estado
+exige o token de sessão gerado na inicialização (proteção contra outros sites).
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import secrets
+import shutil
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import yaml
+
+from ..config.loader import ConfigError, load_bundle, read_yaml, validate_bundle
+from ..config.models import CharacterProfile, Route, ServerProfile
+from ..modules.navigation import RouteRecorder
+
+STATIC = Path(__file__).resolve().parent / "static"
+
+
+def _json_default(o):
+    if hasattr(o, "to_dict"):
+        return o.to_dict()
+    if isinstance(o, (set, frozenset)):
+        return sorted(o)
+    if hasattr(o, "value"):
+        return o.value
+    return str(o)
+
+
+class PanelServer:
+    def __init__(self, app, host: str = "127.0.0.1", port: int = 8765):
+        if host not in ("127.0.0.1", "localhost"):
+            raise ValueError("o painel só pode escutar em 127.0.0.1")
+        self.app = app
+        self.token = secrets.token_urlsafe(24)
+        self.screenshot: bytes | None = None
+        panel = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):   # silencioso
+                pass
+
+            def _send(self, code, body, ctype="application/json; charset=utf-8"):
+                data = body if isinstance(body, bytes) else json.dumps(
+                    body, ensure_ascii=False, default=_json_default).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                try:
+                    panel.handle_get(self)
+                except Exception as exc:
+                    self._send(500, {"erro": str(exc)})
+
+            def do_POST(self):
+                if self.headers.get("X-Token") != panel.token:
+                    self._send(403, {"erro": "token inválido"})
+                    return
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    body = json.loads(self.rfile.read(n) or b"{}")
+                    panel.handle_post(self, body)
+                except (ConfigError, ValueError, PermissionError) as exc:
+                    self._send(400, {"erro": str(exc)})
+                except Exception as exc:
+                    self._send(500, {"erro": repr(exc)})
+
+        self.httpd = ThreadingHTTPServer((host, port), Handler)
+
+    # ------------------------------------------------------------------
+    def handle_get(self, h):
+        url = urlparse(h.path)
+        q = parse_qs(url.query)
+        app = self.app
+        if url.path in ("/", "/index.html"):
+            html = (STATIC / "index.html").read_text(encoding="utf-8")
+            h._send(200, html.replace("__TOKEN__", self.token).encode("utf-8"), "text/html; charset=utf-8")
+        elif url.path == "/api/status":
+            h._send(200, app.status())
+        elif url.path == "/api/log":
+            n = int(q.get("n", ["300"])[0])
+            cat = q.get("cat", [None])[0] or None
+            h._send(200, app.ctrl.log.recent(n, cat))
+        elif url.path == "/api/profile":
+            p = app.profile_path
+            data = read_yaml(p)
+            h._send(200, {"path": str(p), "yaml": p.read_text(encoding="utf-8"), "data": data,
+                          "warnings": app.bundle.warnings,
+                          "server_path": str(app.bundle.server_path),
+                          "server_yaml": Path(app.bundle.server_path).read_text(encoding="utf-8")})
+        elif url.path == "/api/routes":
+            out = {}
+            for lname, path in app.bundle.route_paths.items():
+                out[lname] = {"path": str(path), "route": read_yaml(path)}
+            h._send(200, out)
+        elif url.path == "/api/calibration":
+            cp = app.calibration_path
+            data = read_yaml(Path(cp)) if cp and Path(cp).exists() else None
+            h._send(200, {"path": cp, "data": data, "tem_imagem": self.screenshot is not None})
+        elif url.path == "/api/calibration/image":
+            if self.screenshot is None:
+                h._send(404, {"erro": "nenhuma imagem"})
+            else:
+                h._send(200, self.screenshot, "image/png")
+        elif url.path == "/api/environment":
+            from ..app import environment_report
+            rep = environment_report()
+            rep["cliente_configurado"] = app.bundle.server.client.model_dump()
+            rep["automacao_permitida"] = app.bundle.server.automation_allowed
+            h._send(200, rep)
+        else:
+            h._send(404, {"erro": "não encontrado"})
+
+    def handle_post(self, h, body):
+        app = self.app
+        path = urlparse(h.path).path
+        if path == "/api/control":
+            h._send(200, {"estado": app.control(body.get("action", ""))})
+        elif path == "/api/profile/validate":
+            res = self._validate_profile(body)
+            res.pop("_text")
+            h._send(200, res)
+        elif path == "/api/profile/save":
+            self._require_idle()
+            res = self._validate_profile(body)
+            text = res.pop("_text")
+            self._backup(app.profile_path)
+            app.profile_path.write_text(text, encoding="utf-8")
+            app.build()
+            h._send(200, {"ok": True, "warnings": app.bundle.warnings})
+        elif path == "/api/server/save":
+            self._require_idle()
+            data = yaml.safe_load(body["yaml"])
+            ServerProfile.model_validate(data)
+            sp = Path(app.bundle.server_path)
+            self._backup(sp)
+            sp.write_text(body["yaml"], encoding="utf-8")
+            app.build()
+            h._send(200, {"ok": True})
+        elif path == "/api/routes/save":
+            self._require_idle()
+            lname = body["logical"]
+            route = Route.model_validate(body["route"])
+            target = app.bundle.route_paths[lname]
+            # valida contra zonas proibidas antes de gravar
+            import copy
+            b = copy.deepcopy(app.bundle)
+            b.routes[lname] = route
+            validate_bundle(b)
+            self._backup(target)
+            target.write_text(yaml.safe_dump(route.model_dump(exclude_none=True), allow_unicode=True,
+                                             sort_keys=False), encoding="utf-8")
+            app.build()
+            h._send(200, {"ok": True})
+        elif path == "/api/record":
+            act = body.get("action")
+            with app.runtime.lock:
+                if act == "start":
+                    app.recorder = RouteRecorder(body.get("name", "gravada"), int(body.get("min_step", 4)))
+                    app.recorder.observe(app.ctrl.ctx.pos())
+                elif act == "add" and app.recorder is not None:
+                    app.recorder.add(body["waypoint"])
+                elif act == "stop":
+                    rec = app.recorder.to_route() if app.recorder else None
+                    app.recorder = None
+                    h._send(200, {"route": rec})
+                    return
+            h._send(200, {"route": app.recorder.to_route() if app.recorder else None})
+        elif path == "/api/calibration/upload":
+            raw = base64.b64decode(body["png_base64"].split(",")[-1])
+            self.screenshot = self._to_png(raw)
+            h._send(200, {"ok": True})
+        elif path == "/api/calibration/capture":
+            if app.mode == "sim":
+                raise ValueError("captura de tela indisponível no modo simulador; envie uma imagem")
+            from ..perception.screen import mss_capture
+            from PIL import Image
+            img = mss_capture()()
+            buf = io.BytesIO()
+            Image.fromarray(img).save(buf, "PNG")
+            self.screenshot = buf.getvalue()
+            h._send(200, {"ok": True})
+        elif path == "/api/calibration/test":
+            h._send(200, self._calib_test(body["yaml"]))
+        elif path == "/api/calibration/save":
+            from ..perception.calibration import Calibration
+            data = yaml.safe_load(body["yaml"])
+            Calibration.model_validate(data)
+            cp = Path(app.calibration_path or "calibration/calibracao.yaml")
+            cp.parent.mkdir(parents=True, exist_ok=True)
+            if cp.exists():
+                self._backup(cp)
+            cp.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            app.calibration_path = str(cp)
+            h._send(200, {"ok": True, "path": str(cp)})
+        elif path == "/api/calibration/template":
+            from PIL import Image
+            if self.screenshot is None:
+                raise ValueError("nenhuma imagem carregada")
+            r = body["region"]
+            name = Path(body["file"]).name
+            if not name.endswith(".png"):
+                raise ValueError("arquivo do template deve ser .png")
+            cp = Path(app.calibration_path or "calibration/calibracao.yaml")
+            out = cp.parent / name
+            out.parent.mkdir(parents=True, exist_ok=True)
+            img = Image.open(io.BytesIO(self.screenshot)).convert("RGB")
+            img.crop((r["x"], r["y"], r["x"] + r["w"], r["y"] + r["h"])).save(out)
+            h._send(200, {"ok": True, "file": name})
+        else:
+            h._send(404, {"erro": "não encontrado"})
+
+    # ------------------------------------------------------------------
+    def _require_idle(self):
+        st = self.app.ctrl.state.value
+        if st not in ("PAUSADO", "ENCERRADO"):
+            raise ValueError(f"pause ou pare o robô antes de alterar a configuração (estado: {st})")
+
+    @staticmethod
+    def _backup(path: Path):
+        path = Path(path)
+        if path.exists():
+            shutil.copy2(path, path.with_suffix(path.suffix + f".bak{int(time.time())}"))
+
+    def _validate_profile(self, body) -> dict:
+        app = self.app
+        if "data" in body:
+            text = yaml.safe_dump(body["data"], allow_unicode=True, sort_keys=False)
+        else:
+            text = body["yaml"]
+        data = yaml.safe_load(text)
+        CharacterProfile.model_validate(data)
+        tmp = app.profile_path.with_name(app.profile_path.stem + ".validando.yaml")
+        tmp.write_text(text, encoding="utf-8")
+        try:
+            b = load_bundle(tmp)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return {"ok": True, "warnings": b.warnings, "_text": text}
+
+    @staticmethod
+    def _to_png(raw: bytes) -> bytes:
+        from PIL import Image
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return buf.getvalue()
+
+    def _calib_test(self, text: str) -> dict:
+        import numpy as np
+        from PIL import Image
+        from ..core.types import ManualClock
+        from ..perception.calibration import Calibration
+        from ..perception.screen import ScreenPerception
+        if self.screenshot is None:
+            raise ValueError("carregue ou capture uma imagem primeiro")
+        c = Calibration.model_validate(yaml.safe_load(text))
+        cp = Path(self.app.calibration_path or "calibration/calibracao.yaml")
+        c._base = cp.parent.resolve()
+        img = np.asarray(Image.open(io.BytesIO(self.screenshot)).convert("RGB"))
+        v = self.app.bundle.profile.vitals
+        sp = ScreenPerception(c, lambda: img, ManualClock(0), v.hp_max, v.mana_max)
+        t0 = time.perf_counter()
+        s = sp.read()
+        ms = (time.perf_counter() - t0) * 1000
+        out = {f: s.get(f).to_dict() for f in ("hp", "mana", "ui_ok", "connection", "dead", "creatures",
+                                               "conditions", "in_protection_zone", "combat_lock")}
+        out["extra"] = s.extra
+        pct = lambda k: None if s.extra.get(k) is None else round(s.extra[k], 1)  # noqa: E731
+        out = {"resumo": {"vida_pct": pct("hp_pct"), "mana_pct": pct("mana_pct"),
+                          "interface_ok": s.ui_ok.value, "conexao": s.connection.value,
+                          "linhas_battle_list": len(s.creatures.value or []),
+                          "barras_na_tela_de_jogo": len(s.extra.get("creature_tiles", []))},
+               **out}
+        out["tempo_ms"] = round(ms, 1)
+        return out
+
+    def serve_forever(self):
+        self.httpd.serve_forever()
+
+    def shutdown(self):
+        self.httpd.shutdown()

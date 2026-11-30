@@ -18,12 +18,12 @@ DEFAULT_PROFILE = ROOT / "profiles" / "characters" / "sim_cavaleiro.yaml"
 
 class SimHarness:
     def __init__(self, profile_path=DEFAULT_PROFILE, scenario: Optional[dict] = None, seed: int = 1,
-                 observe: bool = False, log_path=None, bundle=None):
+                 observe: bool = False, log_path=None, bundle=None, log=None):
         self.bundle = bundle or load_bundle(profile_path)
         self.scenario = scenario or default_scenario()
         self.world = SimWorld(self.scenario, seed=seed)
         self.clock = ManualClock(0.0)
-        self.log = EventLog(log_path)
+        self.log = log or EventLog(log_path)
         self.perception = SimPerception(self.world)
         self.input = SimInput(self.world)
         self.ctrl = Controller(self.bundle, self.perception, self.input, self.clock, self.log,

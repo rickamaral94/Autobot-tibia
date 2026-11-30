@@ -4,5 +4,4 @@ __pycache__/
 logs/
 *.jsonl
 .venv/
-calibration/*.png
-!calibration/README.md
+calibration/
