@@ -214,7 +214,9 @@ def apply_loadout(ctx, desired):
         yield from send(ctx, Command(Kind.EQUIP_ITEM if item else Kind.UNEQUIP_ITEM,
             Priority.TRADE, "equipamentos", f"equipar {slot}: {item or 'vazio'}",
             payload={"slot": slot, "item": item, "previous": old,
-                     "require_safe_zone": ctx.profile.equipment_optimizer.safe_zone_only}, verify=verify,
+                     "require_safe_zone": ctx.profile.equipment_optimizer.safe_zone_only,
+                     "min_confidence": ctx.profile.safety.min_confidence,
+                     "max_observation_age_s": ctx.profile.safety.max_observation_age_s}, verify=verify,
             verify_timeout=3, key=f"equip:{slot}", non_idempotent=True))
 
 

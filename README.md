@@ -15,6 +15,10 @@ e controles de referência (Esc, Ctrl+L e Ctrl+clique para usar objetos). O pain
 esses controles preservando a calibração de tela. OTs podem adaptar essa base, sem garantia
 de compatibilidade automática. Veja [CLIENTE-OFICIAL.md](docs/CLIENTE-OFICIAL.md).
 
+**Versão 0.3.2:** rejeita leituras ambíguas de itens/números, distingue inventário carregado de
+corpos/depósitos e revalida as condições de cada troca de equipamento. Inclui testes automáticos
+em Linux/Windows. Veja [AUTONOMIA-RODADA-1.md](docs/AUTONOMIA-RODADA-1.md).
+
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.
 Detalhes e limites: [AUTONOMIA.md](docs/AUTONOMIA.md) e [CLIENTE-CALIBRADO.md](docs/CLIENTE-CALIBRADO.md).

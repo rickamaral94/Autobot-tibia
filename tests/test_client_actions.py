@@ -372,3 +372,20 @@ def test_duplicate_container_reference_is_rejected_by_backend(setup):
     with pytest.raises(ValueError,match="duplicado"):
         backend.send(cmd,s)
     assert mouse.drags==[]
+
+
+@pytest.mark.parametrize("field",["in_protection_zone","combat_lock","equipment","open_containers"])
+@pytest.mark.parametrize("fault",["stale","low_confidence"])
+def test_equipment_backend_rejects_stale_or_low_confidence_state(setup,field,fault):
+    backend,s,_,_,mouse,_=setup
+    s.in_protection_zone=Obs(True,1,1)
+    s.combat_lock=Obs(False,1,1)
+    s.equipment=Obs({},1,1)
+    observed=getattr(s,field)
+    setattr(s,field,Obs(observed.value,.1,observed.ts) if fault=="low_confidence" else
+            Obs(observed.value,1,observed.ts-2))
+    cmd=Command(Kind.EQUIP_ITEM,Priority.TRADE,"equipamentos","test",
+        payload={"slot":"weapon","item":"axe","previous":None,"require_safe_zone":True})
+    with pytest.raises(ValueError):
+        backend.send(cmd,s)
+    assert mouse.drags==[]
