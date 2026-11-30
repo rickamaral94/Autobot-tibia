@@ -1,0 +1,602 @@
+"""Controlador central: máquina de estados explícita.
+
+Ciclo de cada tick:
+  percepção -> validação -> salvaguardas globais -> cura (reflexo) ->
+  handler do estado -> árbitro (execução única) -> registro.
+"""
+from __future__ import annotations
+
+from enum import Enum
+from typing import Optional
+
+from ..config.loader import Bundle
+from ..modules.combat import Combat
+from ..modules.healing import Healing
+from ..modules.looting import Looting, loot_proc
+from ..modules.navigation import RouteRunner, follow_route
+from ..modules.support import Metrics, Rest, Training
+from ..modules.trade import buy_proc, deposit_proc, depositable, plan_purchase, sell_proc, sellable
+from ..perception.validator import PerceptionValidator
+from .arbiter import Arbiter
+from .commands import Command, InputBackend, Kind, Priority
+from .context import Ctx
+from .eventlog import EventLog
+from .proc import ProcRunner
+from .types import Clock, Connection
+
+
+class State(str, Enum):
+    PREPARAR = "PREPARAR"
+    IR_PARA_CACA = "IR_PARA_CACA"
+    CACAR = "CACAR"
+    COLETAR = "COLETAR"
+    TREINAR = "TREINAR"
+    REABASTECER = "REABASTECER"
+    VENDER = "VENDER"
+    DEPOSITAR = "DEPOSITAR"
+    RECUPERAR = "RECUPERAR"
+    DESCANSAR = "DESCANSAR"
+    EMERGENCIA = "EMERGENCIA"
+    PAUSADO = "PAUSADO"
+    ENCERRADO = "ENCERRADO"
+
+
+TOWN_TASKS = {State.VENDER: "vender", State.DEPOSITAR: "depositar", State.REABASTECER: "reabastecer"}
+
+
+class Controller:
+    def __init__(self, bundle: Bundle, perception, backend: InputBackend, clock: Clock,
+                 log: Optional[EventLog] = None, observe: bool = False):
+        self.bundle = bundle
+        self.perception = perception
+        self.clock = clock
+        self.log = log or EventLog()
+        s = bundle.server
+        p = bundle.profile
+        self.arbiter = Arbiter(backend, clock, self.log, s.cooldown_groups,
+                               min_interval=s.min_action_interval,
+                               max_actions_per_tick=s.max_actions_per_tick, observe=observe,
+                               default_cooldown=s.default_cooldown)
+        self.ctx = Ctx(bundle, clock, self.log, self.arbiter)
+        self.validator = PerceptionValidator(p.safety.min_confidence, p.safety.max_observation_age_s)
+        self.healing = Healing(self.ctx)
+        self.combat = Combat(self.ctx)
+        self.looting = Looting(self.ctx)
+        self.rest = Rest(self.ctx)
+        self.training = Training(self.ctx)
+        self.metrics = Metrics(self.ctx)
+        self.ctx.metrics = self.metrics
+        self.state = State.PAUSADO
+        self.state_since = clock.now()
+        self.reason = "aguardando início"
+        self.pause_kind: Optional[str] = "usuario"    # usuario | percepcao | critico
+        self.resume_state = State.PREPARAR
+        self.proc: Optional[ProcRunner] = None
+        self.hunt_runner: Optional[RouteRunner] = None
+        self.prev_hunt_state = State.CACAR
+        self.history: list = []
+        self.last_tick_t = clock.now()
+        self.ticks = 0
+        self.started = False
+        self.emergency_cause: Optional[str] = None
+        self.too_many = False
+        self.last_decision: dict = {}
+        if bundle.warnings:
+            for w in bundle.warnings:
+                self.log.emit(clock.now(), "config", w, level="aviso")
+
+    # ------------------------------------------------------------------ API
+    @property
+    def observe(self) -> bool:
+        return self.arbiter.observe
+
+    def set_observe(self, on: bool) -> None:
+        self.arbiter.observe = on
+        self.log.emit(self.clock.now(), "controle", f"Modo observação {'ativado' if on else 'desativado'}")
+
+    def start(self) -> None:
+        self.started = True
+        self.ctx.session_start = self.clock.now()
+        self.arbiter.enable()
+        self._go(State.PREPARAR, "início solicitado pelo usuário")
+
+    def pause(self, reason: str = "pausado pelo usuário") -> None:
+        self._pause("usuario", reason)
+
+    def resume(self) -> None:
+        if self.state == State.PAUSADO:
+            self.arbiter.enable()
+            self._go(State.PREPARAR, "retomado pelo usuário")
+
+    def stop(self, reason: str = "parado pelo usuário") -> None:
+        self._go(State.ENCERRADO, reason)
+
+    def emergency_stop(self, reason: str = "tecla de emergência") -> None:
+        """Parada imediata: nenhuma ação é enviada depois disto."""
+        self.arbiter.disable(reason)
+        self._close_proc()
+        self._go(State.ENCERRADO, reason)
+
+    # -------------------------------------------------------------- helpers
+    def _go(self, new: State, reason: str) -> None:
+        now = self.clock.now()
+        if new != self.state:
+            self.log.emit(now, "estado", f"{self.state.value} -> {new.value}: {reason}",
+                          de=self.state.value, para=new.value)
+            self.history.append((round(now, 2), self.state.value, new.value, reason))
+            self._close_proc()
+            self.state = new
+            self.state_since = now
+            if new == State.RECUPERAR:
+                self.rest.reset()
+            if new == State.EMERGENCIA:
+                self.metrics.emergencies += 1
+        self.reason = reason
+
+    def _pause(self, kind: str, reason: str) -> None:
+        if self.state != State.PAUSADO:
+            self.resume_state = State.PREPARAR
+        self.pause_kind = kind
+        level = "critico" if kind == "critico" else "alerta" if kind == "percepcao" else "info"
+        if level != "info":
+            self.log.alert(self.clock.now(), f"PAUSADO: {reason}", level=level)
+        self._go(State.PAUSADO, reason)
+
+    def _close_proc(self) -> None:
+        if self.proc is not None:
+            self.proc.close()
+            self.proc = None
+
+    def _run_proc(self, factory, name: str, priority_override=None):
+        """Garante um procedimento ativo e avança um passo. Retorna o runner."""
+        if self.proc is None or self.proc.name != name:
+            self._close_proc()
+            self.proc = ProcRunner(factory(), name)
+        cmd = self.proc.tick()
+        if cmd is not None:
+            self.arbiter.propose(cmd)
+        return self.proc
+
+    def _propose_all(self, cmds) -> None:
+        for c in cmds:
+            self.arbiter.propose(c)
+
+    # ------------------------------------------------------------ decisões
+    def _return_reason(self) -> Optional[str]:
+        ctx, p = self.ctx, self.bundle.profile
+        snap = ctx.snap
+        if ctx.bb.end_reason:
+            return ctx.bb.end_reason
+        if snap.supplies.known:
+            for item, rule in p.supplies.items():
+                n = snap.supply(item)
+                if n is not None and n < rule.return_below:
+                    return f"suprimento {item} = {n} < {rule.return_below}"
+        if snap.capacity.known and snap.capacity.value < p.capacity.return_below:
+            return f"capacidade {snap.capacity.value} < {p.capacity.return_below}"
+        if ctx.bb.flags.get("cap_full"):
+            return "capacidade insuficiente para loot"
+        if p.session.stop_on_player_seen and snap.players():
+            return "jogador avistado (configuração stop_on_player_seen)"
+        if ctx.bb.hunt_started_t is not None:
+            last = max(ctx.bb.last_kill_t, ctx.bb.hunt_started_t)
+            if ctx.now() - last > p.session.max_hunt_minutes_without_kill * 60:
+                return "sem progresso de caça (nenhuma morte no período configurado)"
+        return None
+
+    def _session_end_reason(self) -> Optional[str]:
+        ctx, p = self.ctx, self.bundle.profile
+        if (ctx.now() - ctx.session_start) / 60 >= p.session.max_duration_min:
+            return "duração máxima da sessão atingida"
+        st = p.rest.stamina_stop_below_min
+        if st is not None and ctx.snap.stamina_min.known and ctx.snap.stamina_min.value < st:
+            return f"stamina {ctx.snap.stamina_min.value} min < {st}"
+        return None
+
+    def _needs_town(self) -> Optional[State]:
+        ctx, p = self.ctx, self.bundle.profile
+        done = ctx.bb.town_done
+        if "vender" not in done and sellable(ctx) and p.trade.sell_enabled:
+            return State.VENDER
+        if "depositar" not in done and p.trade.deposit_items and depositable(ctx):
+            return State.DEPOSITAR
+        if "reabastecer" not in done:
+            for item, rule in p.supplies.items():
+                n = ctx.snap.supply(item)
+                if rule.buy and n is not None and n < rule.desired:
+                    return State.REABASTECER
+        return None
+
+    def _supplies_ok_to_leave(self) -> Optional[str]:
+        ctx, p = self.ctx, self.bundle.profile
+        for item, rule in p.supplies.items():
+            n = ctx.snap.supply(item)
+            if n is None:
+                return f"quantidade de {item} desconhecida"
+            if n < rule.min_to_leave:
+                return f"{item} = {n} < mínimo para sair ({rule.min_to_leave})"
+        return None
+
+    # ------------------------------------------------------------- tick
+    def tick(self) -> None:
+        now = self.clock.now()
+        self.ticks += 1
+        self.last_tick_t = now
+        snap = self.perception.read()
+        health = self.validator.check(snap, now)
+        self.ctx.update(snap, health)
+        if snap.messages.known:
+            for m in snap.messages.value:
+                self.ctx.messages.append((now, m))
+                self.log.emit(now, "mensagem", m, level="debug")
+            self.ctx.messages = self.ctx.messages[-300:]
+        if self.state == State.ENCERRADO:
+            self.arbiter.step(snap)
+            return
+        self.metrics.update(self.state.value)
+        if not self._global_guards():
+            self.arbiter.step(snap)
+            return
+        # reflexo de cura (todos os estados ativos)
+        self._propose_all(self.healing.propose())
+        if self.state not in (State.VENDER, State.REABASTECER, State.DEPOSITAR, State.DESCANSAR):
+            food = self.rest.food_cmd()
+            if food:
+                self.arbiter.propose(food)
+        handler = getattr(self, f"_h_{self.state.value.lower()}")
+        handler()
+        self._check_state_timeout()
+        results = self.arbiter.step(snap)
+        sent = [c.describe() for c, o in results if o.value in ("enviado", "observacao")]
+        if sent:
+            self.last_decision = {"t": round(now, 2), "estado": self.state.value,
+                                  "motivo": self.reason, "comandos": sent}
+
+    def _global_guards(self) -> bool:
+        """Retorna False se o tick deve parar aqui (sem propostas)."""
+        ctx = self.ctx
+        snap, health = ctx.snap, ctx.health
+        p = self.bundle.profile
+        if not self.started:
+            return False
+        # morte
+        if snap.dead.known and snap.dead.value:
+            self.arbiter.disable("personagem morto")
+            self._go(State.ENCERRADO, "morte detectada — encerrado; requer intervenção humana")
+            self.log.alert(ctx.now(), "Morte detectada", level="critico")
+            return False
+        # desconexão
+        if health.connection == Connection.OFFLINE:
+            if self.state == State.DESCANSAR or ctx.bb.flags.get("expected_offline"):
+                self._go(State.ENCERRADO, "sessão encerrada (logout/treino offline)")
+            elif not (self.state == State.PAUSADO and self.pause_kind == "critico"):
+                self._pause("critico", "desconexão detectada; reconexão automática não é feita "
+                            "(credenciais nunca são manipuladas pelo robô)")
+            return False
+        if self.state == State.PAUSADO:
+            # condição de recuperação definida: somente pausa por percepção, após N leituras boas
+            if self.pause_kind == "percepcao" and p.safety.auto_resume_after_perception \
+                    and health.good_streak >= p.safety.perception_recover_frames:
+                self.arbiter.clear_pending()
+                self._go(State.PREPARAR, f"percepção estável por {health.good_streak} leituras; "
+                         f"retomando pela reavaliação")
+                return True
+            return False
+        # percepção inconsistente
+        if not health.is_ok("ui", "vitals", "position"):
+            self._pause("percepcao", f"leitura inconsistente: {health.why('ui', 'vitals', 'position')}")
+            return False
+        # emergência (com histerese)
+        hp = ctx.hp_pct()
+        v = p.vitals
+        risk = self.combat.assess()
+        t = p.targeting
+        if risk.near > t.max_enemies or risk.danger_sum > t.max_danger_sum:
+            self.too_many = True
+        elif risk.near <= t.max_enemies_exit and risk.danger_sum <= t.max_danger_sum:
+            self.too_many = False
+        cause = None
+        if hp is not None and hp <= v.hp_emergency_pct:
+            cause = f"vida {hp:.0f}% <= {v.hp_emergency_pct}%"
+        elif self.too_many:
+            cause = f"inimigos demais ({risk.near} perto, perigo {risk.danger_sum})"
+        elif risk.avoid:
+            cause = f"criatura a evitar: {', '.join(risk.avoid)}"
+        if cause and self.state != State.EMERGENCIA and self.state != State.ENCERRADO:
+            self.prev_hunt_state = self.state
+            self.emergency_cause = cause
+            self._go(State.EMERGENCIA, cause)
+        return True
+
+    def _check_state_timeout(self) -> None:
+        lim = self.bundle.profile.safety.max_state_seconds.get(self.state.value)
+        if lim and self.clock.now() - self.state_since > lim and not self.observe:
+            self._pause("critico", f"estado {self.state.value} excedeu {lim:.0f}s sem concluir")
+
+    # ------------------------------------------------------------ handlers
+    def _h_preparar(self) -> None:
+        ctx, p = self.ctx, self.bundle.profile
+        if not ctx.health.is_ok("inventory"):
+            self.reason = f"aguardando leitura do inventário ({ctx.health.why('inventory')})"
+            return
+        end = self._session_end_reason()
+        if end:
+            ctx.bb.end_reason = end
+            self._go(State.DESCANSAR, end)
+            return
+        in_hunt = ctx.in_hunt_area()
+        if in_hunt:
+            rr = self._return_reason()
+            if rr is None:
+                self._go(State.CACAR, "na área de caça com recursos suficientes")
+                return
+            ctx.bb.return_reason = rr
+        if self.rest.needs_recovery() and ctx.snap.in_protection_zone.value:
+            self._go(State.RECUPERAR, "vida/mana abaixo do mínimo em local seguro")
+            return
+        task = self._needs_town()
+        if task:
+            self._go(task, f"tarefa na cidade: {TOWN_TASKS[task]}"
+                     + (f" (retorno: {ctx.bb.return_reason})" if ctx.bb.return_reason else ""))
+            return
+        if in_hunt:
+            self._go(State.CACAR, "nenhuma tarefa de cidade possível; retornando à caça")
+            return
+        if self.rest.needs_recovery():
+            self._go(State.RECUPERAR, "vida/mana abaixo do mínimo")
+            return
+        if p.training.enabled:
+            self._go(State.TREINAR, f"perfil de treino '{p.training.mode}' ativo")
+            return
+        why = self._supplies_ok_to_leave()
+        if why:
+            self._pause("critico", f"suprimentos insuficientes para sair: {why}")
+            return
+        ctx.bb.town_done.clear()
+        ctx.bb.town_failures.clear()
+        ctx.bb.return_reason = None
+        ctx.bb.flags.pop("cap_full", None)
+        self._go(State.IR_PARA_CACA, "preparação concluída")
+
+    def _h_ir_para_caca(self) -> None:
+        ctx = self.ctx
+        # defesa durante o trajeto: só responde a quem ataca
+        self._propose_all(self.combat.propose(defensive=True))
+        runner = self._run_proc(lambda: follow_route(ctx, self.bundle.routes["to_hunt"], "navegacao"),
+                                "to_hunt")
+        if runner.done:
+            if runner.failed:
+                self._pause("critico", f"falha na rota até a caça: {runner.failed.reason}")
+            else:
+                ctx.bb.hunt_started_t = ctx.now()
+                ctx.bb.last_kill_t = ctx.now()
+                self._go(State.CACAR, "chegou à área de caça")
+
+    def _hunt_runner(self) -> RouteRunner:
+        if self.hunt_runner is None:
+            r = RouteRunner(self.ctx, self.bundle.routes["hunt_loop"], source="navegacao")
+            pos = self.ctx.pos()
+            idx = r.nearest_index(pos) if pos else None
+            r.index = idx or 0
+            self.hunt_runner = r
+        return self.hunt_runner
+
+    def _leave_hunt(self, reason: str) -> None:
+        ctx = self.ctx
+        key = ("capacidade" if "capacidade" in reason else "suprimento" if "suprimento" in reason
+               else "sessao" if "sess" in reason else "outro")
+        self.metrics.returns[key] = self.metrics.returns.get(key, 0) + 1
+        ctx.bb.return_reason = reason
+        ctx.bb.hunt_started_t = None
+        self.hunt_runner = None
+        if ctx.bb.end_reason:
+            self._go(State.DESCANSAR, reason)
+            return
+        task = self._needs_town()
+        if task is None:
+            task = State.REABASTECER if any(r.buy for r in self.bundle.profile.supplies.values()) \
+                else State.DESCANSAR
+        self._go(task, f"retorno: {reason}")
+
+    def _h_cacar(self) -> None:
+        ctx = self.ctx
+        if ctx.bb.hunt_started_t is None:
+            ctx.bb.hunt_started_t = ctx.now()
+            ctx.bb.last_kill_t = ctx.now()
+        self.looting.observe()
+        end = self._session_end_reason()
+        if end:
+            ctx.bb.end_reason = end
+        rr = self._return_reason()
+        if rr and not self.combat.has_targets(defensive=True):
+            self._leave_hunt(rr)
+            return
+        cmds = self.combat.propose(defensive=bool(rr))
+        if cmds or self.combat.target_ref:
+            self._propose_all(cmds)
+            self.reason = f"combate: alvo {self.combat.target_ref}"
+            if self.hunt_runner:
+                self.hunt_runner.reset_progress()
+            return
+        if self.looting.pending():
+            self._go(State.COLETAR, f"{len(ctx.bb.loot_queue)} corpo(s) para coletar")
+            return
+        runner = self._hunt_runner()
+        cmd = runner.tick()
+        if runner.status == "failed":
+            self.hunt_runner = None
+            self._leave_hunt(f"rota de caça falhou: {runner.reason}")
+            return
+        if cmd:
+            self.arbiter.propose(cmd)
+        self.reason = f"procurando alvos (rota de caça wp {runner.index})"
+
+    def _h_coletar(self) -> None:
+        ctx = self.ctx
+        self.looting.observe()
+        if self.combat.has_targets(defensive=True):
+            self._go(State.CACAR, "atacado durante a coleta; loot fica na fila")
+            return
+        runner = self._run_proc(lambda: loot_proc(ctx, self.looting), "loot")
+        if runner.done:
+            if self.hunt_runner:
+                self.hunt_runner.reset_progress()
+            self._go(State.CACAR, "coleta concluída")
+
+    def _town_task(self, factory, name: str) -> None:
+        ctx = self.ctx
+        self._propose_all(self.combat.propose(defensive=True))
+        runner = self._run_proc(factory, name)
+        if not runner.done:
+            self.reason = f"executando {name}"
+            return
+        if runner.failed:
+            f = runner.failed
+            n = ctx.bb.town_failures.get(name, 0) + 1
+            ctx.bb.town_failures[name] = n
+            ctx.bb.town_done.add(name)
+            if f.critical or n >= 2:
+                self._pause("critico", f"{name} falhou: {f.reason}")
+                return
+            self.log.alert(ctx.now(), f"{name} falhou: {f.reason}")
+            self._go(State.PREPARAR, f"{name} falhou ({f.reason}); reavaliando")
+            return
+        ctx.bb.town_done.add(name)
+        self._go(State.PREPARAR, f"{name} concluído")
+
+    def _h_reabastecer(self) -> None:
+        ctx = self.ctx
+
+        def factory():
+            minutes = self.bundle.profile.session.max_duration_min
+            remaining = minutes - (ctx.now() - ctx.session_start) / 60
+            proj = self.metrics.projected_need(max(0.0, min(remaining, 60)))
+            plan, notes = plan_purchase(ctx, proj)
+            for n in notes:
+                self.log.emit(ctx.now(), "comercio", n, level="aviso")
+            self.log.emit(ctx.now(), "comercio", f"Plano de compra: {plan}")
+            return buy_proc(ctx, plan)
+        self._town_task(factory, "reabastecer")
+
+    def _h_vender(self) -> None:
+        self._town_task(lambda: sell_proc(self.ctx), "vender")
+
+    def _h_depositar(self) -> None:
+        self._town_task(lambda: deposit_proc(self.ctx), "depositar")
+
+    def _h_recuperar(self) -> None:
+        status, _food = self.rest.recover_tick()   # comida já proposta no tick
+        if status == "done":
+            self._go(State.PREPARAR, "vida e mana nos valores desejados")
+        elif status == "no_regen":
+            self._pause("critico", "nenhuma recuperação observada (regeneração não pode ser "
+                        "presumida: verifique comida/condições)")
+        elif status == "timeout":
+            self._pause("critico", "recuperação excedeu o tempo configurado")
+        else:
+            self.reason = f"recuperando (vida {self.ctx.hp_pct():.0f}%, mana {self.ctx.mana_pct():.0f}%)"
+
+    def _h_treinar(self) -> None:
+        ctx, p = self.ctx, self.bundle.profile
+        end = self._session_end_reason()
+        if end:
+            ctx.bb.end_reason = end
+            self._go(State.DESCANSAR, end)
+            return
+        if p.training.mode == "offline":
+            ctx.bb.flags["expected_offline"] = True
+            runner = self._run_proc(lambda: self.training.offline_proc(), "treino_offline")
+            if runner.done and runner.failed:
+                ctx.bb.flags.pop("expected_offline", None)
+                self._pause("critico", f"treino offline: {runner.failed.reason}")
+            return
+        status, cmd = self.training.tick()
+        if cmd:
+            self.arbiter.propose(cmd)
+        if status == "done":
+            ctx.bb.end_reason = "tempo máximo de treino atingido"
+            self._go(State.DESCANSAR, ctx.bb.end_reason)
+        elif status.startswith("stop:"):
+            self._pause("critico", f"treino interrompido: {status[5:]}")
+        else:
+            self.reason = f"treinando: {self.training.progress()}"
+
+    def _h_descansar(self) -> None:
+        ctx = self.ctx
+        self._propose_all(self.combat.propose(defensive=True))
+        if ctx.bb.end_reason is None:
+            ctx.bb.end_reason = "descanso solicitado"
+        ctx.bb.flags["expected_offline"] = True
+        runner = self._run_proc(lambda: self.rest.end_session_proc(), "descansar")
+        if runner.done:
+            if runner.failed:
+                ctx.bb.flags.pop("expected_offline", None)
+                self._pause("critico", f"não foi possível encerrar: {runner.failed.reason}")
+            else:
+                self._go(State.ENCERRADO, f"sessão encerrada: {ctx.bb.end_reason} ({runner.result})")
+
+    def _h_emergencia(self) -> None:
+        ctx, p = self.ctx, self.bundle.profile
+        v = p.vitals
+        hp = ctx.hp_pct()
+        risk = self.combat.assess()
+        hp_ok = hp is not None and hp >= v.hp_emergency_pct + v.emergency_exit_margin_pct
+        if hp_ok and not self.too_many and not risk.avoid:
+            nxt = self.prev_hunt_state
+            if nxt in (State.EMERGENCIA, State.PAUSADO, State.ENCERRADO):
+                nxt = State.PREPARAR
+            if ctx.snap.in_protection_zone.value and self.proc is not None and self.proc.name == "fuga":
+                nxt = State.RECUPERAR
+            self._go(nxt, f"emergência resolvida (vida {hp:.0f}%, {risk.near} inimigos perto)")
+            return
+        flee = (self.too_many or risk.avoid) and p.emergency.flee_to_town and ctx.in_hunt_area()
+        if p.emergency.escape_hotkey and not ctx.bb.flags.get("escape_used"):
+            ctx.bb.flags["escape_used"] = True
+            self.arbiter.propose(Command(Kind.PRESS_KEY, Priority.EMERGENCY, "emergencia",
+                                         "ação de fuga configurada",
+                                         payload={"key": p.emergency.escape_hotkey}))
+        if flee or (self.proc is not None and self.proc.name == "fuga" and not self.proc.done):
+            runner = self._run_proc(lambda: follow_route(ctx, self.bundle.routes["to_town"], "fuga",
+                                                         Priority.EMERGENCY), "fuga")
+            self.reason = f"fugindo pela rota conhecida ({self.emergency_cause})"
+            if runner.done:
+                if runner.failed:
+                    self._pause("critico", f"fuga falhou: {runner.failed.reason}")
+                    return
+                self.hunt_runner = None
+                ctx.bb.return_reason = f"fuga: {self.emergency_cause}"
+                self._go(State.RECUPERAR, "fuga concluída; recuperando em local seguro")
+            return
+        # sem fuga: luta defensivamente enquanto a cura atua
+        self._propose_all(self.combat.propose(defensive=True, priority=Priority.COMBAT))
+        self.reason = f"emergência: {self.emergency_cause}"
+
+    def _h_pausado(self) -> None:
+        pass
+
+    def _h_encerrado(self) -> None:
+        pass
+
+    # ------------------------------------------------------------ status
+    def status(self) -> dict:
+        ctx = self.ctx
+        snap = ctx.snap
+        return {
+            "estado": self.state.value,
+            "motivo": self.reason,
+            "pausa": self.pause_kind if self.state == State.PAUSADO else None,
+            "observacao": self.observe,
+            "execucao_desativada": self.arbiter.disabled_reason,
+            "tempo_no_estado": round(self.clock.now() - self.state_since, 1),
+            "vida_pct": ctx.hp_pct() if snap else None,
+            "mana_pct": ctx.mana_pct() if snap else None,
+            "snapshot": snap.to_dict() if snap else None,
+            "percepcao": ctx.health.to_dict() if ctx.health else None,
+            "ultima_decisao": self.last_decision,
+            "metricas": self.metrics.per_hour(),
+            "sugestoes": self.metrics.suggestions(),
+            "historico": self.history[-30:],
+            "loot": dict(self.looting.picked),
+            "abates": self.looting.kills,
+            "gasto_sessao": ctx.bb.spent_session,
+        }

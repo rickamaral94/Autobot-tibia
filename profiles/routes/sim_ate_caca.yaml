@@ -1,0 +1,7 @@
+name: sim_ate_caca
+loop: false
+waypoints:
+  - {type: walk, pos: [11, 3, 7]}
+  - {type: walk, pos: [25, 4, 7]}
+  - {type: floor_change, pos: [30, 4, 7], expect_z: 8}
+  - {type: walk, pos: [28, 5, 8], tolerance: 1}

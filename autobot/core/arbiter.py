@@ -1,0 +1,192 @@
+"""Árbitro central de comandos.
+
+É o ÚNICO componente que fala com o backend de entrada. Garante:
+- prioridade (emergência > cura > combate > loot > navegação > comércio);
+- respeito a grupos de cooldown configurados e intervalo mínimo entre ações;
+- nenhum reenvio enquanto o comando anterior com a mesma chave aguarda confirmação;
+- limite de falhas consecutivas por chave (bloqueio temporário + alerta);
+- verificação de foco da janela antes de cada envio;
+- modo observação (registra o que faria, não envia nada).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+from .commands import Command, InputBackend, Outcome
+from .eventlog import EventLog
+from .types import Clock, Snapshot
+
+
+@dataclass
+class _Pending:
+    cmd: Command
+    base: Snapshot
+    deadline: float
+
+
+class Arbiter:
+    def __init__(self, backend: InputBackend, clock: Clock, log: EventLog,
+                 cooldowns: dict, min_interval: float = 0.2, max_actions_per_tick: int = 1,
+                 max_failures: int = 3, block_seconds: float = 30.0, observe: bool = False,
+                 default_cooldown: float = 0.0):
+        self.backend = backend
+        self.clock = clock
+        self.log = log
+        self.cooldowns = dict(cooldowns)
+        self.default_cooldown = default_cooldown
+        self.min_interval = min_interval
+        self.max_actions_per_tick = max_actions_per_tick
+        self.max_failures = max_failures
+        self.block_seconds = block_seconds
+        self.observe = observe
+        self._proposals: list = []
+        self._pending: dict = {}           # key -> _Pending
+        self._group_ready: dict = {}       # grupo -> instante liberado
+        self._last_sent = -1e9
+        self._failures: dict = {}          # key -> falhas consecutivas
+        self._blocked_until: dict = {}     # key -> instante
+        self._disabled_reason: Optional[str] = None
+        self.last_results: list = []
+        self.sent_count = 0
+        self._obs_seen: dict = {}
+
+    # ------------------------------------------------------------------
+    @property
+    def enabled(self) -> bool:
+        return self._disabled_reason is None
+
+    def disable(self, reason: str) -> None:
+        if self._disabled_reason is None:
+            self.log.alert(self.clock.now(), f"Execução desativada: {reason}", level="critico")
+        self._disabled_reason = reason
+        self._proposals.clear()
+
+    def enable(self) -> None:
+        self._disabled_reason = None
+
+    @property
+    def disabled_reason(self) -> Optional[str]:
+        return self._disabled_reason
+
+    def propose(self, cmd: Command) -> None:
+        self._proposals.append(cmd)
+
+    def is_pending(self, key: str) -> bool:
+        return key in self._pending
+
+    def group_ready_in(self, group: Optional[str]) -> float:
+        if not group:
+            return 0.0
+        return max(0.0, self._group_ready.get(group, -1e9) - self.clock.now())
+
+    def failures(self, key: str) -> int:
+        return self._failures.get(key, 0)
+
+    def is_blocked(self, key: str) -> bool:
+        return self._blocked_until.get(key, -1e9) > self.clock.now()
+
+    def clear_pending(self) -> None:
+        self._pending.clear()
+
+    # ------------------------------------------------------------------
+    def _finish(self, cmd: Command, outcome: Outcome) -> None:
+        self.last_results.append((cmd, outcome))
+        if cmd.on_result:
+            try:
+                cmd.on_result(cmd, outcome)
+            except Exception as exc:  # um módulo com defeito não derruba o árbitro
+                self.log.alert(self.clock.now(), f"Falha no callback de {cmd.source}: {exc}")
+
+    def _resolve_pending(self, snap: Snapshot) -> None:
+        now = self.clock.now()
+        for key, p in list(self._pending.items()):
+            verdict = None
+            if p.cmd.verify is not None:
+                try:
+                    verdict = p.cmd.verify(p.base, snap)
+                except Exception as exc:
+                    self.log.alert(now, f"Erro na verificação de {p.cmd.describe()}: {exc}")
+                    verdict = False
+            if verdict is None and now >= p.deadline:
+                verdict = False
+            if verdict is None:
+                continue
+            del self._pending[key]
+            if verdict:
+                self._failures[key] = 0
+                self.log.emit(now, "resultado", f"Confirmado: {p.cmd.describe()}", level="debug")
+                self._finish(p.cmd, Outcome.CONFIRMED)
+            else:
+                n = self._failures.get(key, 0) + 1
+                self._failures[key] = n
+                self.log.emit(now, "resultado", f"NÃO confirmado ({n}/{self.max_failures}): "
+                              f"{p.cmd.describe()}", level="aviso")
+                if n >= self.max_failures:
+                    self._blocked_until[key] = now + self.block_seconds
+                    self._failures[key] = 0
+                    self.log.alert(now, f"Limite de tentativas atingido; bloqueado por "
+                                   f"{self.block_seconds:.0f}s: {p.cmd.describe()}")
+                self._finish(p.cmd, Outcome.FAILED)
+
+    def step(self, snap: Snapshot) -> list:
+        """Resolve verificações pendentes e executa as propostas do tick."""
+        self.last_results = []
+        self._resolve_pending(snap)
+        now = self.clock.now()
+        props = sorted(self._proposals, key=lambda c: (int(c.priority), c.id))
+        self._proposals = []
+        executed = 0
+        best_executed_prio = None
+        used_groups = set()
+        for cmd in props:
+            key = cmd.dedup_key()
+            outcome = None
+            if not self.enabled:
+                outcome = Outcome.BLOCKED_DISABLED
+            elif executed >= self.max_actions_per_tick:
+                outcome = Outcome.PREEMPTED
+            elif not self.backend.supports(cmd.kind):
+                outcome = Outcome.UNSUPPORTED
+            elif key in self._pending:
+                outcome = Outcome.BLOCKED_PENDING
+            elif self.is_blocked(key):
+                outcome = Outcome.BLOCKED_REPEAT
+            elif cmd.cooldown_group and (self.group_ready_in(cmd.cooldown_group) > 0
+                                         or cmd.cooldown_group in used_groups):
+                outcome = Outcome.BLOCKED_COOLDOWN
+            elif now - self._last_sent < self.min_interval:
+                outcome = Outcome.BLOCKED_COOLDOWN
+            if outcome is None and self.observe:
+                if self._obs_seen.get(key, -1e9) + 2.0 <= now:   # evita repetir a mesma linha
+                    self._obs_seen[key] = now
+                    self.log.emit(now, "observacao", f"Executaria: {cmd.describe()}")
+                outcome = Outcome.OBSERVED_ONLY
+                executed += 1
+            elif outcome is None:
+                if not self.backend.is_target_focused():
+                    outcome = Outcome.BLOCKED_FOCUS
+                    self.log.emit(now, "execucao", "Janela do cliente sem foco: comando não enviado",
+                                  level="aviso", cmd=cmd.describe())
+                else:
+                    try:
+                        self.backend.send(cmd, snap)
+                    except Exception as exc:
+                        outcome = Outcome.ERROR
+                        self.log.alert(now, f"Erro ao enviar {cmd.describe()}: {exc}")
+                    else:
+                        outcome = Outcome.SENT
+                        executed += 1
+                        self.sent_count += 1
+                        self._last_sent = now
+                        if best_executed_prio is None:
+                            best_executed_prio = cmd.priority
+                        if cmd.cooldown_group:
+                            used_groups.add(cmd.cooldown_group)
+                            cd = self.cooldowns.get(cmd.cooldown_group, self.default_cooldown)
+                            self._group_ready[cmd.cooldown_group] = now + cd
+                        if cmd.verify is not None:
+                            self._pending[key] = _Pending(cmd, snap, now + cmd.verify_timeout)
+                        self.log.emit(now, "comando", cmd.describe(), cmd=cmd.to_dict())
+            self._finish(cmd, outcome)
+        return list(self.last_results)

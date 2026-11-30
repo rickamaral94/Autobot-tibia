@@ -1,0 +1,8 @@
+name: sim_caca_loop
+loop: true
+waypoints:
+  - {type: walk, pos: [25, 3, 8], tolerance: 1}
+  - {type: walk, pos: [14, 4, 8], tolerance: 1}
+  - {type: walk, pos: [8, 7, 8], tolerance: 1}
+  - {type: walk, pos: [20, 7, 8], tolerance: 1}
+  - {type: walk, pos: [32, 6, 8], tolerance: 1}

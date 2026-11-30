@@ -1,0 +1,143 @@
+# Perfil de exemplo para o SIMULADOR (sem credenciais — o robô nunca pede nem guarda senha).
+# Os comentários explicam o raciocínio de cada escolha; ajuste para o seu personagem.
+name: Cavaleiro Sim
+server: ../servers/simulador.yaml
+vocation: knight_sim
+level: 20
+skills: {magic: 5, sword: 50}
+equipment:
+  arma: espada_sim               # equipamento é automaticamente protegido (nunca vendido)
+
+utility_hotkeys:
+  comida: F7
+
+vitals:
+  # Emergência a 35%: no simulador o pior dano de 3 inimigos em 2 s fica perto de 40 de 300 de
+  # vida; 35% (105) deixa margem para ~2 rodadas mesmo se uma cura falhar.
+  hp_emergency_pct: 35
+  hp_min_pct: 60                 # abaixo disto, em local seguro, vai RECUPERAR antes de sair
+  hp_desired_pct: 85             # valor-alvo da recuperação (histerese entre mínimo e desejado)
+  mana_emergency_pct: 10
+  mana_min_pct: 30
+  mana_desired_pct: 70
+  emergency_exit_margin_pct: 20  # só sai da emergência acima de 35+20 = 55%
+
+healing:
+  # Ordem importa: em emergência, regras emergency=true vêm primeiro.
+  - {name: cura_forte, action: spell, hotkey: F2, resource: hp, below_pct: 40,
+     min_mana: 50, mana_cost: 50, cooldown_group: healing, emergency: true}
+  - {name: pocao_vida, action: potion, hotkey: F3, resource: hp, below_pct: 50,
+     consumes: pocao_vida_sim, cooldown_group: potion, emergency: true}
+  # Cura leve guarda 30 de mana para a cura forte quando a vida não está crítica.
+  - {name: cura_leve, action: spell, hotkey: F1, resource: hp, below_pct: 75,
+     min_mana: 20, mana_cost: 20, keep_mana_for_emergency: 30, cooldown_group: healing}
+  - {name: pocao_mana, action: potion, hotkey: F4, resource: mana, below_pct: 35,
+     consumes: pocao_mana_sim, cooldown_group: potion}
+
+attacks:
+  # Ataque em alvo só com mana >= 60, preservando mana para cura.
+  - {name: golpe_alvo, hotkey: F5, kind: target, min_mana: 60, mana_cost: 20, range: 3,
+     min_hp_pct_to_use: 50, cooldown_group: attack}
+  # Área exige 2+ monstros e nenhum jogador a até area_radius+1 tiles.
+  - {name: golpe_area, hotkey: F6, kind: area, min_mana: 70, mana_cost: 30, area_radius: 1,
+     min_monsters: 2, min_hp_pct_to_use: 50, cooldown_group: attack}
+
+targeting:
+  creatures:
+    troll_sim: {priority: 2, danger: 2, action: attack}
+    rato_sim:  {priority: 1, danger: 1, action: attack}
+    dragao_sim: {priority: 0, danger: 10, action: avoid, loot: false}
+  attack_unknown: false
+  max_enemies: 3                 # 4+ inimigos a até 2 tiles -> EMERGENCIA
+  max_enemies_exit: 2            # histerese: volta ao normal com 2 ou menos
+  max_danger_sum: 12
+  max_chase_distance: 7
+  max_chase_seconds: 15
+  stance: melee
+  target_switch_cooldown_s: 2
+
+supplies:
+  # desired: estoque ao sair; min_to_leave: não sai abaixo; return_below: volta abaixo.
+  pocao_vida_sim: {desired: 25, min_to_leave: 15, return_below: 4}
+  pocao_mana_sim: {desired: 15, min_to_leave: 8, return_below: 2}
+  comida_sim:     {desired: 4, min_to_leave: 1, return_below: 0}
+
+capacity:
+  min_free: 20                   # margem que o loot comum não consome
+  return_below: 50               # volta para vender antes de ficar sem espaço
+
+loot:
+  enabled: true
+  pick: [gold, pele_rato_sim, lanca_sim, pele_troll_sim, gema_sim]
+  ignore: [queijo_sim]
+  sell: [pele_rato_sim, lanca_sim, pele_troll_sim]
+  deposit: [gema_sim]
+  protected: [anel_missao_sim]
+  pick_unknown: false
+  max_attempts_per_item: 2
+  max_corpse_age_s: 50
+  max_loot_distance: 6
+  max_seconds_per_corpse: 12
+
+locations:
+  hunt_area: [1, 1, 38, 8, 8]
+  hunt_entry: [28, 5, 8]
+  shop: [5, 3, 7]
+  shop_npc: Comerciante Sim
+  depot: [8, 1, 7]
+  bank: [5, 3, 7]
+  bank_npc: Comerciante Sim
+  rest: [5, 5, 7]
+  town_area: [1, 1, 10, 6, 7]
+
+routes:
+  to_hunt: ../routes/sim_ate_caca.yaml
+  to_town: ../routes/sim_ate_cidade.yaml
+  hunt_loop: ../routes/sim_caca_loop.yaml
+
+trade:
+  budget_per_operation: 2500
+  budget_per_session: 8000
+  price_tolerance_pct: 0         # preço diferente do configurado = não compra
+  sell_enabled: true
+  deposit_items: true
+  deposit_gold: false
+  keep_gold: 0
+  market: {enabled: false}
+
+training:
+  enabled: false
+  mode: mana
+  hotkey: F8
+  min_mana_pct: 90
+  cooldown_group: support
+  max_minutes: 30
+
+rest:
+  food_hotkey: F7
+  food_item: comida_sim
+  eat_interval_s: 30
+  no_regen_timeout_s: 30
+  recover_timeout_s: 600
+  logout_at_end: true
+
+session:
+  max_duration_min: 25
+  max_hunt_minutes_without_kill: 5
+  stop_on_player_seen: false
+  end_action: rest
+
+danger_zones:
+  - {name: campo_de_fogo_sim, rect: [3, 2, 5, 3, 8], forbidden: true}
+
+safety:
+  client_window_title: "Simulador"
+  require_focus: true
+  emergency_hotkey: f12
+  min_confidence: 0.7
+  max_observation_age_s: 1.5
+  perception_recover_frames: 10
+  auto_resume_after_perception: true
+
+emergency:
+  flee_to_town: true
