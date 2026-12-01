@@ -71,6 +71,8 @@ def main():
                 page.wait_for_function("document.querySelector('#kMapImage').naturalWidth>0")
                 page.locator("#qItem").fill("Health Potion")
                 page.locator("#qPlace").fill("NPC teste")
+                page.locator("#qSave").click()
+                page.wait_for_function("document.querySelector('#qError').textContent.includes('Informe o preço')")
                 page.locator("#qPrice").fill("50")
                 page.locator("#qSave").click()
                 page.wait_for_function("document.querySelector('#qResults').textContent.includes('NPC teste')")

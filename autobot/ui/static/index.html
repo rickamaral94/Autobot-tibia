@@ -358,7 +358,7 @@ async function queryPrices(){
 }
 $('#qSearch').onclick=queryPrices;
 $('#qSave').onclick=async()=>{
-  try{await api('/api/economy/quotes',{quotes:[{item:$('#qItem').value,venue:$('#qVenue').value,side:$('#qSide').value,price:Number($('#qPrice').value),place:$('#qPlace').value}]});await queryPrices();}
+  try{if(!$('#qPrice').value.trim())throw new Error('Informe o preço em gp; vazio significa desconhecido.');await api('/api/economy/quotes',{quotes:[{item:$('#qItem').value,venue:$('#qVenue').value,side:$('#qSide').value,price:Number($('#qPrice').value),place:$('#qPlace').value}]});await queryPrices();}
   catch(e){msg($('#qError'),e.message);}
 };
 
