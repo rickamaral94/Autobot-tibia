@@ -5,6 +5,8 @@ COMO ABRIR
 2. De dois cliques em Autobot.exe. Nao precisa instalar Python ou usar o CMD.
 3. Escolha Simulador para conhecer o painel, ou Cliente real para configurar o seu cliente.
 4. Clique em Abrir painel. O painel abre no navegador padrao.
+O perfil personalizado e a fonte de estado JSON sao opcionais. A ultima selecao fica
+salva; abrir o aplicativo novamente nao inicia a execucao no jogo automaticamente.
 
 O modo real comeca em observacao, sem enviar acoes ao jogo. Calibre a tela e configure
 o perfil no painel antes de executar. O pacote nao inclui o cliente do jogo nem faz login.

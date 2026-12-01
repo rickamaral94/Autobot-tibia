@@ -16,8 +16,9 @@ def main():
     args = parser.parse_args()
     executable = args.executable.resolve()
     args.data_dir.mkdir(parents=True, exist_ok=True)
-    runtime_env = dict(os.environ)
-    runtime_env["PATH"] = str(Path(runtime_env["SystemRoot"]) / "System32")
+    # os.environ é case-insensitive no Windows; dict comum não preserva isso.
+    runtime_env = {key.upper(): value for key, value in os.environ.items()}
+    runtime_env["PATH"] = str(Path(runtime_env.get("SYSTEMROOT", runtime_env.get("WINDIR", r"C:\Windows"))) / "System32")
     for name in ("PYTHONPATH", "PYTHONHOME", "TCL_LIBRARY", "TK_LIBRARY"):
         runtime_env.pop(name, None)
     for n in range(2):

@@ -48,7 +48,7 @@ class DesktopService:
     def __init__(self, directory: Path):
         self.directory, self.app, self.server, self.thread = directory, None, None, None
 
-    def start(self, mode="sim", profile=None):
+    def start(self, mode="sim", profile=None, state_file=None):
         if self.app is not None:
             raise ValueError("encerre o painel atual antes de abrir outro")
         if mode not in ("sim", "real"):
@@ -58,7 +58,8 @@ class DesktopService:
         filename = "tibia_oficial.yaml" if mode == "real" else "sim_cavaleiro.yaml"
         profile = Path(profile) if profile else self.directory / "profiles" / "characters" / filename
         app = BotApp(profile, mode=mode, log_dir=self.directory / "logs",
-            calibration_path=str(self.directory / "calibration" / "calibracao.yaml"))
+            calibration_path=str(self.directory / "calibration" / "calibracao.yaml"),
+            state_file=str(Path(state_file)) if state_file else None)
         try:
             server = PanelServer(app, port=0)
             thread = threading.Thread(target=server.serve_forever, daemon=True, name="autobot-panel")
@@ -136,10 +137,20 @@ def show_launcher(directory: Path):
     from tkinter import filedialog, messagebox, ttk
     root = tk.Tk()
     root.title("Autobot — Windows")
-    root.geometry("620x350")
-    root.minsize(580, 340)
+    root.geometry("680x460")
+    root.minsize(620, 440)
     service = DesktopService(directory)
-    mode, profile, status = tk.StringVar(value="sim"), tk.StringVar(), tk.StringVar(value="Escolha o modo e abra o painel.")
+    preferences_file = directory / "launcher.json"
+    try:
+        preferences = json.loads(preferences_file.read_text(encoding="utf-8"))
+        if not isinstance(preferences, dict):
+            preferences = {}
+    except (OSError, ValueError):
+        preferences = {}
+    mode = tk.StringVar(value=preferences.get("mode") if preferences.get("mode") in ("sim", "real") else "sim")
+    profile = tk.StringVar(value=preferences.get("profile") if isinstance(preferences.get("profile"), str) else "")
+    state_file = tk.StringVar(value=preferences.get("state_file") if isinstance(preferences.get("state_file"), str) else "")
+    status = tk.StringVar(value="Escolha o modo e abra o painel.")
     frame = ttk.Frame(root, padding=18)
     frame.pack(fill="both", expand=True)
     ttk.Label(frame, text="Autobot", font=("Segoe UI", 18, "bold")).pack(anchor="w")
@@ -149,12 +160,16 @@ def show_launcher(directory: Path):
     ttk.Label(frame, text="Perfil personalizado (opcional)").pack(anchor="w", pady=(12, 0))
     row = ttk.Frame(frame); row.pack(fill="x")
     entry = ttk.Entry(row, textvariable=profile); entry.pack(side="left", fill="x", expand=True)
-    def browse():
-        selected = filedialog.askopenfilename(initialdir=directory / "profiles" / "characters",
-            filetypes=[("Perfil YAML", "*.yaml"), ("Todos os arquivos", "*.*")])
+    def browse(variable, suffix):
+        selected = filedialog.askopenfilename(initialdir=directory if suffix == "json" else directory / "profiles" / "characters",
+            filetypes=[(suffix.upper(), f"*.{suffix}"), ("Todos os arquivos", "*.*")])
         if selected:
-            profile.set(selected)
-    ttk.Button(row, text="Escolher…", command=browse).pack(side="left", padx=(8, 0))
+            variable.set(selected)
+    ttk.Button(row, text="Escolher…", command=lambda: browse(profile, "yaml")).pack(side="left", padx=(8, 0))
+    ttk.Label(frame, text="Arquivo de estado JSON (opcional, no cliente real)").pack(anchor="w", pady=(12, 0))
+    row = ttk.Frame(frame); row.pack(fill="x")
+    ttk.Entry(row, textvariable=state_file).pack(side="left", fill="x", expand=True)
+    ttk.Button(row, text="Escolher…", command=lambda: browse(state_file, "json")).pack(side="left", padx=(8, 0))
     ttk.Label(frame, textvariable=status, wraplength=560).pack(anchor="w", pady=12)
     buttons = ttk.Frame(frame); buttons.pack(fill="x")
     def fail(exc):
@@ -163,7 +178,9 @@ def show_launcher(directory: Path):
         messagebox.showerror("Autobot", f"Não foi possível abrir o painel: {exc}\n\nDetalhes na pasta de dados.")
     def start():
         try:
-            url = service.start(mode.get(), profile.get().strip() or None)
+            url = service.start(mode.get(), profile.get().strip() or None, state_file.get().strip() or None)
+            preferences_file.write_text(json.dumps({"mode": mode.get(), "profile": profile.get(),
+                "state_file": state_file.get()}, ensure_ascii=False, indent=2), encoding="utf-8")
             status.set(f"Painel em {url}\nPara trocar o modo ou perfil, encerre o painel atual.")
             start_button.configure(state="disabled")
             webbrowser.open(url)
