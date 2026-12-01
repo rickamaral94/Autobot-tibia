@@ -97,6 +97,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
   <div class="grid" style="margin-top:12px">
     <div class="card"><h2>Planejamento</h2><div id="planejamento" class="small mut">aguardando observações</div><h2>Proteção de progresso</h2><div id="progresso" class="small mut">aguardando leituras de XP e nível</div></div>
     <div class="card"><h2>Diagnóstico e recuperação</h2><div id="diagnosticos" class="small mut">nenhuma falha recente</div><h2>Ações configuradas</h2><div id="capacidades" class="small"></div></div>
+    <div class="card"><h2>Saúde da sessão</h2><div id="sessionHealth" class="small mut">aguardando amostras</div></div>
   </div>
   <div class="grid" style="margin-top:12px">
     <div class="card"><h2>Alertas</h2><div class="scroll small" id="alertas"></div></div>
@@ -252,11 +253,16 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(path, body) {
   const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)};
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  opt.signal=controller.signal;
+  try{
   const r = await fetch(path, opt);
   const ct = r.headers.get("content-type") || "";
   const j = ct.includes("json") ? await r.json() : await r.blob();
   if (!r.ok) throw new Error(j.erro || r.status);
   return j;
+  }catch(e){if(e.name==="AbortError")throw new Error("O painel não respondeu em 10s. Confira a janela do aplicativo.");throw e;}
+  finally{clearTimeout(timer);}
 }
 function msg(el, text, ok) { el.innerHTML = `<div class="msg ${ok ? "ok" : "err"}">${esc(text)}</div>`; }
 
@@ -272,9 +278,9 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
 
 // ---------------- painel
 document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => api("/api/control", {action: b.dataset.a}).catch(e => alert(e.message)));
-$("#bEmerg").onclick = () => api("/api/control", {action: "emergency"});
+$("#bEmerg").onclick = () => api("/api/control", {action: "emergency"}).catch(e=>alert(e.message));
 $("#obs").onchange = e => api("/api/control", {action: e.target.checked ? "observe_on" : "observe_off"});
-let lastStatus = null;
+let lastStatus = null,pollBusy=false;
 function bar(id, pct, conf) {
   const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
   $("#" + id + "b").style.width = v + "%";
@@ -293,6 +299,7 @@ function drawMap(cv, sim, route) {
   g.fillStyle = "#fff"; g.beginPath(); g.arc(sim.pos[0] * s + s / 2, sim.pos[1] * s + s / 2, s / 2.2, 0, 7); g.fill();
 }
 async function poll() {
+  if(pollBusy)return;pollBusy=true;
   try {
     const st = await api("/api/status"); lastStatus = st;
     $("#estado").textContent = st.estado + (st.pausa ? ` (${st.pausa})` : "");
@@ -311,9 +318,16 @@ async function poll() {
     $("#supp").innerHTML = sup ? "<tr><th>item</th><th>qtd</th></tr>" + Object.entries(sup).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")
       + `<tr><td>capacidade livre</td><td>${sn.capacity.value ?? "?"}</td></tr><tr><td>dinheiro</td><td>${sn.money.value ?? "?"}</td></tr>` : "<tr><td>inventário desconhecido</td></tr>";
     const m = st.metricas || {};
-    $("#metr").innerHTML = `<table>${Object.entries(m).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("")}<tr><td>abates</td><td>${st.abates}</td></tr><tr><td>gasto na sessão</td><td>${st.gasto_sessao}</td></tr></table>`;
+    $("#metr").innerHTML = `<table>${Object.entries(m).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("")}<tr><td>abates</td><td>${st.abates}</td></tr><tr><td>gasto/reserva da sessão</td><td>${st.gasto_sessao}</td></tr></table>`;
     $("#sug").innerHTML = [...(st.sugestoes || []), ...(st.aprendizado || [])].map(s => `<li>${esc(s)}</li>`).join("") || "<li class='mut'>sem sugestões</li>";
     const plan = st.planejamento || {};
+    const resilience=st.resiliencia||{},timings=st.tempos_laco||{};
+    $("#sessionHealth").innerHTML=
+      `<p>Emergências recentes: ${resilience.emergencias_na_janela??0}</p><p>Espera antes de voltar à caça: ${resilience.espera_para_reentrada_s??0}s</p>`+
+      (timings.samples?`<p>95% dos ciclos até ${timings.p95_ms}ms · intervalo-alvo ${timings.budget_ms}ms</p><p>Ciclos acima do intervalo: ${timings.overruns} (acumulado)</p>`:"<p>Aguardando amostras de processamento</p>")+
+      (resilience.transacao_pendente?`<p class="warn">Confirmação de operação: ${esc(resilience.transacao_pendente.description)}</p>`:"")+
+      (resilience.transacao_interrompida?"<p class='bad'>Confira inventário e saldo antes de Retomar.</p>":"")+
+      (resilience.falha_bloqueada?`<p class="bad">Execução bloqueada: ${esc(resilience.falha_bloqueada)}. Use Reiniciar.</p>`:"");
     const progress = st.protecao_progresso || {};
     $("#progresso").innerHTML = !progress.ativa ? "Desativada no perfil" :
       (progress.motivo ? `<p class="${progress.confirmada ? 'bad' : 'warn'}">${esc(progress.motivo)}</p>` : "Nenhuma queda detectada nas leituras disponíveis") +
@@ -349,6 +363,7 @@ async function poll() {
       if (tab === "rotas") drawMap($("#rmapa"), st.sim, route && route.waypoints); }
     if (st.gravando_rota) $("#recview").textContent = JSON.stringify(st.gravando_rota.waypoints, null, 0).replace(/},/g, "},\n");
   } catch (e) { $("#motivo").textContent = "sem conexão com o robô: " + e.message; }
+  finally{pollBusy=false;}
 }
 setInterval(poll, 600); poll();
 
@@ -518,7 +533,7 @@ $("#cTpl").onclick = async () => { if (!syncFromText()) return; const f = $("#cF
   try { await api("/api/calibration/template", {region: c.region, file: c.file}); msg($("#cmsg"), "Template salvo: " + c.file, true); } catch (e) { msg($("#cmsg"), e.message); } };
 
 // ---------------- registro
-let logBefore=null,logNext=null,logRequest=0;
+let logBefore=null,logNext=null,logRequest=0,logInFlight=0;
 function logParams(before=logBefore){
   const p=new URLSearchParams({limit:$("#llimit").value,cat:$("#lcat").value,
     level:$("#llevel").value,text:$("#ltext").value,session:$("#lSession").checked?"current":"all"});
@@ -540,6 +555,7 @@ async function loadLearning(){
     (r.reviews||[]).map(w=>`<tr><td>${w.t}s${w.session&&w.session!==r.session?"<br>Sessão anterior":""}</td><td>${esc(w.state)}</td><td>${w.xp_per_hour??"?"}</td><td>${w.estimated_profit_per_hour??"?"}</td><td>${w.emergencies??"?"}</td><td>${esc((w.recommendations||[]).join(" ")||"Sem alerta nesta janela")}</td></tr>`).join("");
 }
 async function loadLog(before=null) {
+  logInFlight++;
   const request=++logRequest;
   try{
     const page=await api("/api/logs?"+logParams(before));if(request!==logRequest)return;
@@ -549,7 +565,7 @@ async function loadLog(before=null) {
     $("#ltab").innerHTML="<tr><th>Data / t</th><th>Categoria</th><th>Nível</th><th>Mensagem e dados</th></tr>"+
       page.events.map(r=>`<tr><td>${esc(new Date(r.created*1000).toLocaleString())}<br>${r.t}s</td><td>${esc(r.cat)}</td><td>${esc(r.level)}</td><td>${esc(r.msg)}${r.data?`<details><summary>Dados</summary><pre>${esc(JSON.stringify(r.data,null,2))}</pre></details>`:""}</td></tr>`).join("");
     await loadLearning();
-  }catch(e){msg($("#logError"),e.message);}
+  }catch(e){msg($("#logError"),e.message);}finally{logInFlight--;}
 }
 $("#lRef").onclick=()=>loadLog();
 for(const id of ["lcat","llevel","llimit","lSession"])$("#"+id).onchange=()=>loadLog();
@@ -558,7 +574,7 @@ $("#lOlder").onclick=()=>{if(logNext!=null){$("#lAuto").checked=false;loadLog(lo
 $("#lAuto").onchange=()=>{if($("#lAuto").checked)loadLog();};
 $("#lExport").onclick=async()=>{try{downloadJson(await api("/api/logs/export?"+logParams()),"autobot-logs-pagina.json");}catch(e){msg($("#logError"),e.message);}};
 $("#learningExport").onclick=async()=>{try{downloadJson(await api("/api/learning/export"),"autobot-aprendizado.json");}catch(e){msg($("#logError"),e.message);}};
-setInterval(()=>{if(tab==="registro"&&$("#lAuto").checked)loadLog();},2000);
+setInterval(()=>{if(tab==="registro"&&$("#lAuto").checked&&!logInFlight)loadLog();},2000);
 // ---------------- equipamentos / fila de skills
 let equipmentDraft=null,trainingDraft=null;
 async function loadEquipment(){

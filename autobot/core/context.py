@@ -26,6 +26,9 @@ class Blackboard:
     last_kill_t: float = 0.0
     hunt_started_t: Optional[float] = None
     flags: dict = field(default_factory=dict)
+    transaction: Optional[dict] = None
+    transaction_interrupted: bool = False
+    interrupted_mutations: set = field(default_factory=set)
 
 
 class Ctx:
@@ -59,6 +62,22 @@ class Ctx:
 
     def now(self) -> float:
         return self.clock.now()
+
+    def track_transaction(self, cmd, outcome, reserve=0, bank=False):
+        from .commands import Outcome
+        if outcome not in (Outcome.SENT, Outcome.ERROR):
+            return
+        if self.bb.transaction is None:
+            self.bb.transaction = {"description": cmd.reason, "kind": cmd.kind.value,
+                "started": self.now(), "reserved_cost": reserve, "requires_bank": bank,
+                "accounted": False}
+            # Reserva conservadora até observar o débito: interrupção não zera o orçamento.
+            self.bb.spent_session += reserve
+        if outcome == Outcome.ERROR:
+            self.bb.transaction_interrupted = True
+
+    def complete_transaction(self):
+        self.bb.transaction = None
 
     def usable(self, observation) -> bool:
         return observation.usable(self.now(), self.profile.safety.min_confidence,

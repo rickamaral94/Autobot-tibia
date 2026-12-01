@@ -424,6 +424,9 @@ class EmergencyCfg(_M):
 
 class AutonomyCfg(_M):
     enabled: bool = True
+    emergency_cooldown_s: float = Field(default=60, ge=0, le=600)
+    emergency_window_s: float = Field(default=600, ge=60, le=3600)
+    max_emergencies_per_window: int = Field(default=6, ge=1, le=100)
     learning_min_seconds: float = Field(default=120, gt=0)
     return_seconds: float = Field(default=120, ge=0)
     return_margin_seconds: float = Field(default=60, ge=0)

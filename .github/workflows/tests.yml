@@ -46,7 +46,7 @@ jobs:
       - name: Install simulation dependencies
         run: python -m pip install -e .
       - name: Validate 24-hour session
-        run: python scripts/validate_long_session.py --hours 24 --seeds 1
+        run: python scripts/validate_long_session.py --hours 24 --seeds 1 --workload steady
   logs-ui:
     name: Logs UI / Chromium
     runs-on: ubuntu-latest

@@ -33,19 +33,30 @@ def call(url, body=None, token=None):
         return e.code, json.loads(e.read())
 
 
+def responsive_status(base, timeout=3):
+    """Uma disputa transitória pelo lock não equivale a estado final incorreto."""
+    deadline = time.monotonic() + timeout
+    while True:
+        code, st = call(base + "/api/status")
+        assert code == 200
+        if not st.get("sem_resposta") or time.monotonic() >= deadline:
+            return st
+        time.sleep(.02)
+
+
 def test_panel_requires_token_and_controls_bot(panel):
     app, srv, base = panel
     code, _ = call(base + "/api/control", {"action": "start"}, token="errado")
     assert code == 403
-    code, st = call(base + "/api/status")
-    assert code == 200 and st["estado"] == "PAUSADO" and st["modo"] == "sim"
+    st = responsive_status(base)
+    assert st["estado"] == "PAUSADO" and st["modo"] == "sim"
     code, _ = call(base + "/api/control", {"action": "start"}, token=srv.token)
     assert code == 200
     time.sleep(1.0)
-    _, st = call(base + "/api/status")
+    st = responsive_status(base)
     assert st["estado"] != "PAUSADO"
     code, _ = call(base + "/api/control", {"action": "emergency"}, token=srv.token)
-    _, st = call(base + "/api/status")
+    st = responsive_status(base)
     assert st["estado"] == "ENCERRADO" and st["execucao_desativada"]
 
 
@@ -92,6 +103,29 @@ def test_log_search_pagination_export_learning_and_restart(panel):
 def test_panel_only_binds_localhost():
     with pytest.raises(ValueError):
         PanelServer(object(), host="0.0.0.0", port=0)
+
+
+def test_blocked_runtime_does_not_block_panel_or_emergency(panel):
+    app, srv, base = panel
+    _, fresh = call(base + "/api/status")
+    assert fresh["snapshot"] is not None and "tempos_laco" in fresh
+    entered, release = threading.Event(), threading.Event()
+    def hold():
+        with app.runtime.lock, app.ctrl._control_lock:
+            entered.set()
+            release.wait(8)
+    worker = threading.Thread(target=hold, daemon=True); worker.start()
+    try:
+        assert entered.wait(2)
+        code, st = call(base + "/api/status")
+        assert code == 200 and st["estado"] == "SEM_RESPOSTA"
+        assert st["snapshot"] is None and st["percepcao"] is None
+        assert call(base + "/api/learning")[0] == 503
+        assert call(base + "/api/control", {"action":"start"}, token=srv.token)[0] == 503
+        assert call(base + "/api/control", {"action":"emergency"}, token=srv.token)[0] == 200
+        assert app.ctrl.arbiter.disabled_reason and app.ctrl._stop_requested
+    finally:
+        release.set(); worker.join(2)
 
 
 def test_equipment_and_training_panel_contract(panel):

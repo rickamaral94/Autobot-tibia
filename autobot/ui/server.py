@@ -21,6 +21,7 @@ import yaml
 from ..config.loader import ConfigError, load_bundle, read_yaml, validate_bundle
 from ..config.models import CharacterProfile, Route, ServerProfile
 from ..modules.navigation import RouteRecorder
+from ..runtime import RuntimeBusy
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -61,6 +62,8 @@ class PanelServer:
             def do_GET(self):
                 try:
                     panel.handle_get(self)
+                except RuntimeBusy as exc:
+                    self._send(503, {"erro": str(exc)})
                 except ValueError as exc:
                     self._send(400, {"erro": str(exc)})
                 except Exception as exc:
@@ -74,6 +77,8 @@ class PanelServer:
                 try:
                     body = json.loads(self.rfile.read(n) or b"{}")
                     panel.handle_post(self, body)
+                except RuntimeBusy as exc:
+                    self._send(503, {"erro": str(exc)})
                 except (ConfigError, ValueError, PermissionError) as exc:
                     self._send(400, {"erro": str(exc)})
                 except Exception as exc:

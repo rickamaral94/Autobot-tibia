@@ -84,6 +84,10 @@ class Command:
         items = ",".join(f"{k}={v}" for k, v in sorted(self.payload.items()))
         return f"{self.source}:{self.kind.value}:{items}"
 
+    def mutates(self) -> bool:
+        return self.non_idempotent or self.kind in (Kind.MOVE_ITEM, Kind.TRADE_BUY, Kind.TRADE_SELL,
+                                                   Kind.EQUIP_ITEM, Kind.UNEQUIP_ITEM)
+
     def describe(self) -> str:
         p = ", ".join(f"{k}={v}" for k, v in self.payload.items())
         return f"[{self.priority.name}] {self.source}: {self.kind.value}({p}) — {self.reason}"

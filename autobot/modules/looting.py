@@ -176,13 +176,14 @@ class Looting:
 
                 def moved(base, cur, item=item, n=n, dst=dst):
                     return movement_confirmed(ctx, base, cur, cref, dst, item, n)
+                def counted(_cmd, outcome, item=item, n=n):
+                    if outcome.value == "confirmado":
+                        self.picked[item] = self.picked.get(item, 0) + n
+                        ctx.log.emit(ctx.now(), "loot", f"Coletado {n}x {item}")
                 res = yield from send(ctx, Command(
                     Kind.MOVE_ITEM, Priority.LOOT, self.SOURCE, f"coletar {n}x {item}",
                     payload={"item": item, "count": n, "src": cref, "dst": dst},
-                    verify=moved, verify_timeout=2.0, key=f"loot:{corpse.ref}:{item}"))
-                if res.value == "confirmado":
-                    self.picked[item] = self.picked.get(item, 0) + n
-                    ctx.log.emit(ctx.now(), "loot", f"Coletado {n}x {item}")
+                    verify=moved, verify_timeout=2.0, key=f"loot:{corpse.ref}:{item}", on_result=counted))
             yield from send(ctx, Command(Kind.CLOSE_WINDOW, Priority.LOOT, self.SOURCE,
                                          "fechar corpo", payload={"ref": cref}))
         finally:

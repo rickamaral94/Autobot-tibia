@@ -14,7 +14,7 @@ from .core.eventlog import EventLog
 from .core.memory import SessionMemory, profile_scope
 from .core.types import Clock
 from .modules.navigation import RouteRecorder
-from .runtime import BotRuntime
+from .runtime import BotRuntime, RuntimeBusy
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,6 +55,7 @@ class BotApp:
         self.lock = threading.RLock()
         self.harness = None
         self.runtime: Optional[BotRuntime] = None
+        self._last_status = None
         self.build()
 
     # ------------------------------------------------------------------
@@ -108,6 +109,7 @@ class BotApp:
                                                 bundle.profile.autonomy.max_recorded_frames)
             self.runtime.after_tick = lambda: self.frame_recorder.record(self.ctrl)
         self.runtime.start()
+        self._last_status = None
 
     def _build_real(self, bundle, log, memory=None) -> Controller:
         from .io.desktop import DesktopInput, FocusGuard, install_emergency_hotkey
@@ -171,18 +173,42 @@ class BotApp:
         return c.state.value
 
     def status(self) -> dict:
-        with self.runtime.lock:
-            st = self.ctrl.status()
-            st["modo"] = self.mode
-            st["perfil"] = str(self.profile_path)
-            st["gravando_rota"] = self.recorder.to_route() if self.recorder else None
-            st["alertas"] = self.ctrl.log.alerts(40)
-            st["erro_laco"] = self.runtime.error
-            st["watchdog"] = self.runtime.watchdog.tripped
-            from .core.commands import Kind
-            st["capacidades"] = {kind.value: self.ctrl.arbiter.backend.supports(kind) for kind in Kind}
-            if self.harness is not None:
-                st["sim"] = self.sim_view()
+        if not self.lock.acquire(timeout=.1):
+            return self._unavailable_status()
+        try:
+            if not self.runtime.lock.acquire(timeout=.1):
+                return self._unavailable_status()
+            try:
+                st = self._status_locked()
+                self._last_status = st
+                return st
+            finally:
+                self.runtime.lock.release()
+        finally:
+            self.lock.release()
+
+    def _unavailable_status(self):
+        st = dict(self._last_status or {})
+        st.update(estado="SEM_RESPOSTA", sem_resposta=True, modo=self.mode, perfil=str(self.profile_path),
+            motivo="Atualização indisponível. Use EMERGÊNCIA para cancelar novas entradas; após falha, use Reiniciar.",
+            snapshot=None, percepcao=None, vida_pct=None, mana_pct=None, sim=None,
+            execucao_desativada=self.ctrl.arbiter.disabled_reason, erro_laco=self.runtime.error,
+            watchdog=self.runtime.watchdog.tripped, observacao=self.ctrl.observe, tempo_no_estado=None)
+        return st
+
+    def _status_locked(self):
+        st = self.ctrl.status()
+        st["modo"] = self.mode
+        st["perfil"] = str(self.profile_path)
+        st["gravando_rota"] = self.recorder.to_route() if self.recorder else None
+        st["alertas"] = self.ctrl.log.alerts(40)
+        st["erro_laco"] = self.runtime.error
+        st["watchdog"] = self.runtime.watchdog.tripped
+        st["tempos_laco"] = self.runtime.timings()
+        from .core.commands import Kind
+        st["capacidades"] = {kind.value: self.ctrl.arbiter.backend.supports(kind) for kind in Kind}
+        if self.harness is not None:
+            st["sim"] = self.sim_view()
         return st
 
     def sim_view(self) -> dict:
@@ -198,15 +224,31 @@ class BotApp:
         }
 
     def log_query(self, **filters):
-        with self.lock:
+        if not self.lock.acquire(timeout=.1):
+            raise RuntimeBusy("painel em reinicialização; tente novamente")
+        try:
             return self.ctrl.log.query(**filters)
+        finally:
+            self.lock.release()
 
     def learning_report(self):
-        with self.lock, self.runtime.lock:
-            report = self.ctrl.feedback.report()
-            report.update(mode=self.mode, profile=self.bundle.profile.name,
-                          planner=dict(self.ctrl.planner.decision), suggestions=self.ctrl.planner.suggestions())
-            return report
+        if not self.lock.acquire(timeout=.1):
+            raise RuntimeBusy("painel em reinicialização; tente novamente")
+        try:
+            if not self.runtime.lock.acquire(timeout=.1):
+                raise RuntimeBusy("execução ocupada; aprendizado temporariamente indisponível")
+            try:
+                return self._learning_report_locked()
+            finally:
+                self.runtime.lock.release()
+        finally:
+            self.lock.release()
+
+    def _learning_report_locked(self):
+        report = self.ctrl.feedback.report()
+        report.update(mode=self.mode, profile=self.bundle.profile.name,
+                      planner=dict(self.ctrl.planner.decision), suggestions=self.ctrl.planner.suggestions())
+        return report
 
     def shutdown(self) -> None:
         if self.runtime:

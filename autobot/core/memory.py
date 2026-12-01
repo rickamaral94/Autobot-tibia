@@ -11,10 +11,12 @@ from pathlib import Path
 
 
 def profile_scope(bundle, mode: str) -> str:
-    data = {"mode": mode, "profile": bundle.profile.model_dump(), "server": bundle.server.model_dump()}
-    # Mantém a identidade da 0.3.3; preferências de logs não invalidam dados do personagem.
+    data = {"mode": mode, "profile": bundle.profile.model_dump(), "server": bundle.server.model_dump(),
+            "routes": {name: route.model_dump(mode="json") for name, route in sorted(bundle.routes.items())}}
+    # Controles de execução/retenção não alteram os fatos; conteúdo das rotas altera o contexto.
     for field in ("adaptive_attacks", "message_history_limit", "log_retention_events", "log_rotate_bytes",
-                  "log_backups", "feedback_interval_s", "feedback_history_limit", "recent_consumption_window_s"):
+                  "log_backups", "feedback_interval_s", "feedback_history_limit", "recent_consumption_window_s",
+                  "emergency_cooldown_s", "emergency_window_s", "max_emergencies_per_window"):
         data["profile"]["autonomy"].pop(field, None)
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:24]
 
@@ -26,6 +28,7 @@ class SessionMemory:
         self.db = sqlite3.connect(str(path) if path is not None else ":memory:", check_same_thread=False)
         self.lock = threading.RLock()
         self.scope, self.limit, self.session = scope, limit, uuid.uuid4().hex
+        self._revisions = {}
         with self.db:
             self.db.executescript("""
                 CREATE TABLE IF NOT EXISTS sessions (
@@ -49,6 +52,11 @@ class SessionMemory:
                 ON CONFLICT(scope,category,name) DO UPDATE SET
                 amount=amount+excluded.amount, seconds=seconds+excluded.seconds,
                 samples=samples+excluded.samples""", (self.scope, category, name, amount, seconds, samples))
+            self._revisions[category] = self._revisions.get(category, 0) + 1
+
+    def revision(self, category):
+        with self.lock:
+            return self._revisions.get(category, 0)
 
     def stats(self, category):
         with self.lock:
