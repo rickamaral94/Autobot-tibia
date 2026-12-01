@@ -44,6 +44,18 @@ class Ctx:
         self._once: dict = {}
         self.metrics = None   # preenchido pelo controlador
         self.messages: list = []   # [(t, texto)] mensagens recentes do jogo
+        self.message_cursor = 0    # sequência absoluta; não muda quando o buffer é aparado
+
+    def record_messages(self, messages) -> None:
+        batch = [(self.now(), m) for m in messages]
+        self.message_cursor += len(batch)
+        self.messages = (self.messages + batch)[-300:]
+
+    def messages_since(self, cursor: int) -> list:
+        oldest = self.message_cursor - len(self.messages)
+        if cursor < oldest:
+            raise ValueError("respostas do NPC excederam o histórico disponível")
+        return [m for _t, m in self.messages[max(0, cursor - oldest):]]
 
     def now(self) -> float:
         return self.clock.now()

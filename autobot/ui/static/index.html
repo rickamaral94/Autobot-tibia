@@ -95,7 +95,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
     <div class="card"><h2>Métricas</h2><div id="metr" class="small"></div><h2 style="margin-top:10px">Sugestões (não aplicadas automaticamente)</h2><ul id="sug" class="small"></ul></div>
   </div>
   <div class="grid" style="margin-top:12px">
-    <div class="card"><h2>Planejamento</h2><div id="planejamento" class="small mut">aguardando observações</div></div>
+    <div class="card"><h2>Planejamento</h2><div id="planejamento" class="small mut">aguardando observações</div><h2>Proteção de progresso</h2><div id="progresso" class="small mut">aguardando leituras de XP e nível</div></div>
     <div class="card"><h2>Diagnóstico e recuperação</h2><div id="diagnosticos" class="small mut">nenhuma falha recente</div><h2>Ações configuradas</h2><div id="capacidades" class="small"></div></div>
   </div>
   <div class="grid" style="margin-top:12px">
@@ -296,6 +296,11 @@ async function poll() {
     $("#metr").innerHTML = `<table>${Object.entries(m).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("")}<tr><td>abates</td><td>${st.abates}</td></tr><tr><td>gasto na sessão</td><td>${st.gasto_sessao}</td></tr></table>`;
     $("#sug").innerHTML = [...(st.sugestoes || []), ...(st.aprendizado || [])].map(s => `<li>${esc(s)}</li>`).join("") || "<li class='mut'>sem sugestões</li>";
     const plan = st.planejamento || {};
+    const progress = st.protecao_progresso || {};
+    $("#progresso").innerHTML = !progress.ativa ? "Desativada no perfil" :
+      (progress.motivo ? `<p class="${progress.confirmada ? 'bad' : 'warn'}">${esc(progress.motivo)}</p>` : "Nenhuma queda detectada nas leituras disponíveis") +
+      ["experience", "level"].map(f => `<p>${f === "experience" ? "XP" : "Nível"}: ${progress.leituras_disponiveis?.[f] ? "leitura disponível" : "sem leitura confiável"}</p>`).join("") +
+      "<p>Detecta perdas observadas; não garante impedir morte ou perda de XP.</p>";
     $("#planejamento").innerHTML = plan.return_seconds == null ? "aguardando observações" :
       `<p>Retorno com margem: ${Number(plan.return_seconds).toFixed(0)} s</p>` +
       Object.entries(plan.supply_seconds || {}).map(([item, s]) => `<p>${esc(item)}: ${Math.floor(s / 60)} min ${Math.round(s % 60)} s de estoque estimado</p>`).join("") +

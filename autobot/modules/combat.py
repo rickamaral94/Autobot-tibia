@@ -50,9 +50,8 @@ class Combat:
         if pos is None or not ctx.health.is_ok("creatures"):
             return r
         for c in snap.monsters():
-            if c.pos is None:
-                continue
-            d = pos.dist(c.pos)
+            # Um atacante sem posição conhecida continua representando risco.
+            d = pos.dist(c.pos) if c.pos else 0
             rule = self.rule(c)
             if d <= 2:
                 r.near += 1
@@ -186,7 +185,7 @@ class Combat:
         # área: conta monstros e garante que nenhum jogador será atingido
         radius = rule.area_radius
         safety = rule.player_safety_radius or (radius + 1)
-        if ctx.snap.extra.get("players_detectable") is False:
+        if ctx.snap.extra.get("players_detectable") is not True:
             return "a percepção atual não distingue jogadores: ataque em área bloqueado"
         if risk.unknown_players_pos:
             return "jogador com posição desconhecida na tela"
@@ -210,6 +209,15 @@ class Combat:
         me = ctx.pos()
         cands = self._candidates(defensive)
         cur = self.current_target()
+        if cur is not None and not any(c.ref == cur.ref for _, c in cands):
+            self.target_ref = None
+            self.chase_start = None
+            if ctx.usable(ctx.snap.target) and ctx.snap.target.value == cur.ref:
+                return [Command(Kind.STOP_ATTACK, priority, self.SOURCE,
+                    "alvo deixou de ser permitido; interromper ataque",
+                    verify=lambda b,c: True if ctx.usable(c.target) and not c.target.value else None,
+                    key="combate:parar_alvo")]
+            cur = None
         if cur is None:
             self.target_ref = None
             self.chase_start = None

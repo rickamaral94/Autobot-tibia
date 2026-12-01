@@ -13,7 +13,10 @@ def sent(h, source=None, kind=None, state=None):
 
 # ------------------------------------------------------------ ciclo completo
 def test_full_cycle_reaches_all_phases_and_ends_safely():
-    h = make_harness(seed=1)
+    def guaranteed_deposit_loot(sc):
+        # O fluxo de depósito deve ser coberto sem depender de um drop raro do RNG.
+        sc["creature_types"]["rato_sim"]["loot"].append(["gema_sim", 1.0, 1])
+    h = make_harness(seed=1, scenario_mut=guaranteed_deposit_loot)
     h.run(25 * 60 + 300)
     seen = set(h.states_seen)
     for st in ("PREPARAR", "REABASTECER", "IR_PARA_CACA", "CACAR", "COLETAR", "VENDER",

@@ -54,6 +54,8 @@ class Arbiter:
         self.last_results: list = []
         self.sent_count = 0
         self._obs_seen: dict = {}
+        self._key_last_seen: dict = {}
+        self._last_prune = clock.now()
         self._send_lock = threading.RLock()
         self._cancel = threading.Event()
         self.backend.set_cancel_event(self._cancel)
@@ -155,6 +157,16 @@ class Arbiter:
         now = self.clock.now()
         props = sorted(self._proposals, key=lambda c: (int(c.priority), c.id))
         self._proposals = []
+        for cmd in props:
+            self._key_last_seen[cmd.dedup_key()] = now
+        if now - self._last_prune >= 30:
+            self._last_prune = now
+            for key, seen in list(self._key_last_seen.items()):
+                if now - seen > 300 and key not in self._pending and not self.is_blocked(key):
+                    self._key_last_seen.pop(key, None)
+                    self._failures.pop(key, None)
+                    self._blocked_until.pop(key, None)
+                    self._obs_seen.pop(key, None)
         executed = 0
         best_executed_prio = None
         used_groups = set()

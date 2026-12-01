@@ -40,6 +40,7 @@ def wait_until(ctx, cond: Callable[[], bool], timeout: float, reason: str,
 def send(ctx, cmd: Command, max_wait: float = 10.0, retries: int = 0) -> Proc:
     """Propõe `cmd` até ser enviado. Se houver verificação, aguarda o veredito.
     Retorna Outcome.SENT, CONFIRMED ou FAILED."""
+    original_callback = cmd.on_result
     for _attempt in range(retries + 1):
         box = {"sent": False, "final": None, "last": None}
 
@@ -49,6 +50,8 @@ def send(ctx, cmd: Command, max_wait: float = 10.0, retries: int = 0) -> Proc:
                 box["sent"] = True
             elif o in (Outcome.CONFIRMED, Outcome.FAILED):
                 box["final"] = o
+            if original_callback:
+                original_callback(_c, o)
 
         cmd.on_result = cb
         t0 = ctx.now()

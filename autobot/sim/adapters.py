@@ -94,6 +94,7 @@ class SimPerception:
             equipment=o(dict(w.equipment)), fight_mode=o(w.fight_mode),
             skill_progress=o(dict(w.skill_progress_by_skill)), item_charges=o(dict(w.item_charges)),
             movement_mode=o(w.movement_mode),
+            extra={"players_detectable": True},
         )
         if w.exercise_active:
             s.conditions=o(frozenset(s.conditions.value)|{"training"})
