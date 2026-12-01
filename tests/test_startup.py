@@ -236,3 +236,13 @@ def test_emergency_during_enable_cannot_rearm_the_session(system,monkeypatch):
     assert not ctrl.started and not ctrl.arbiter.enabled and not backend.sent
     tick(system,8.3)
     assert ctrl.state==State.ENCERRADO and ctrl.startup is None
+
+
+def test_absolute_mana_without_maximum_still_supports_absolute_rules():
+    from autobot.perception.validator import PerceptionValidator
+    clock=ManualClock(0);source=Source(clock);source.known=True
+    snapshot=source.read()
+    snapshot.hp=Obs(100,1,0);snapshot.hp_max=Obs(200,1,0)
+    snapshot.mana=Obs(50,1,0);snapshot.mana_max=Obs.unknown(0)
+    snapshot.mana_percent=Obs.unknown(0)
+    assert PerceptionValidator().check(snapshot,0).ok['vitals']

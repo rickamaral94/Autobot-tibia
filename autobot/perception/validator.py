@@ -88,8 +88,10 @@ class PerceptionValidator:
                     r = self._usable(snap,now,resource)
                     if r is None and maximum.known and not 0 <= absolute.value <= maximum.value:
                         r = f"{resource} fora de [0,{maximum.value}]"
-                    if r is None and not maximum.known:
-                        r = f"{resource} máximo desconhecido"
+                    if r is None and resource == 'hp' and not maximum.known:
+                        r = self._usable(snap,now,'hp_percent')
+                        if r is None and not 0 <= snap.hp_percent.value <= 100:
+                            r = "hp_percent fora de [0,100]"
                 else:
                     field = resource+'_percent'
                     r = self._usable(snap,now,field)
