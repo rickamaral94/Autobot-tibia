@@ -9,19 +9,26 @@ primeiro plano. A execução não depende de um timer da aba do navegador.
 
 1. Encerre o aplicativo anterior e abra o `.exe` atualizado. Perfis/calibrações existentes
    em `%LOCALAPPDATA%\AutobotTibia` são preservados.
-2. Abra Cliente real, mantendo o bot pausado e em observação. Na aba Calibração, clique
-   **Capturar em 5 segundos** e alterne para o jogo. Depois dos cinco segundos, volte.
-3. Confira a imagem. Se aparecer o navegador, repita a captura. O botão **Cancelar captura**
-   interrompe uma captura pendente; uma chamada nativa já iniciada não é encerrada à força,
-   mas seu resultado é descartado se foi cancelada.
-4. Selecione **hp_bar** e desenhe a região da barra de vida. Mude para amostrar cor e clique
+2. Abra Cliente real, mantendo o bot pausado e em observação. Antes de desenhar as regiões,
+   preencha os máximos atuais em `vitals.hp_max` e `vitals.mana_max`, na aba Perfil e regras,
+   e salve o perfil. A porcentagem da barra sozinha não fornece o valor absoluto.
+3. Na aba Calibração, clique **Capturar em 5 segundos** e use **Alt+Tab** para abrir o jogo.
+   Depois dos cinco segundos, volte ao painel e confira a imagem. Se aparecer o navegador,
+   repita a captura. **Cancelar captura** interrompe uma solicitação pendente; se uma chamada
+   nativa já começou, seu resultado será descartado quando cancelada.
+4. Confira o título capturado. Se houver alerta de diferença, copie o título exato sugerido
+   apenas quando a imagem for do jogo e ajuste `safety.client_window_title` em Perfil e regras.
+   Salve o perfil e retorne a Calibração antes de desenhar as regiões.
+5. Selecione **hp_bar** e desenhe a região da barra de vida. Mude para amostrar cor e clique
    na parte preenchida. Repita com **mana_bar**.
-5. Para **ui_anchor**, escolha um elemento fixo da interface e recorte a região como template.
+6. Para **ui_anchor**, escolha um elemento fixo da interface e recorte a região como template.
    Evite números de vida/mana e elementos que mudam durante o jogo.
-6. Em Perfil e regras, preencha os máximos atuais em `vitals.hp_max` e `vitals.mana_max`.
-   A porcentagem da barra sozinha não fornece o valor absoluto sem esses máximos.
-7. Use **Testar leitura**, confira os percentuais e as pendências. Salve a calibração e
-   clique em **Reiniciar** para carregar o arquivo salvo no controlador.
+7. Use **Testar leitura**, confira os percentuais e as pendências. Clique em **Salvar calibração**
+   antes de sair da aba; depois clique em **Reiniciar** no painel para aplicar.
+
+A aba Calibração recarrega o arquivo salvo quando é aberta. Um rascunho não salvo pode
+ser perdido ao trocar de aba. Por isso, configure o perfil primeiro e salve a calibração
+antes de navegar para outra seção.
 
 Salvar não faz o controlador adotar o rascunho automaticamente. O modo real reconstruído
 continua começando em observação. A captura/teste não envia teclado ou mouse ao jogo.
