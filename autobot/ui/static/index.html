@@ -76,6 +76,22 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <div id="startSequence" class="msg hide" role="status" aria-live="polite"></div>
       <div id="desativado" class="msg err hide"></div>
       <p class="small mut" id="modo"></p>
+      <hr style="border:0;border-top:1px solid var(--line)">
+      <h2>IA visual local — teste de navegação</h2>
+      <p class="small mut">A IA observa o Tibia e escolhe cliques no cenário/minimapa. Este primeiro teste envia até 3 cliques esquerdos e gera um relatório; não é uma rotina de caça completa. As imagens são processadas no seu PC.</p>
+      <p class="small"><a href="https://ollama.com/download/windows" target="_blank" rel="noopener">Instalar/abrir Ollama no Windows</a> · Depois, baixe o modelo uma vez pelo botão abaixo.</p>
+      <label class="small">Modelo local<input id="vModel" value="qwen3-vl:2b-instruct" maxlength="160" style="width:100%"></label>
+      <label class="small">Objetivo de deslocamento<textarea id="vGoal" maxlength="500" style="min-height:65px">Faça um pequeno deslocamento seguro no cenário. Evite criaturas, NPCs, menus e escadas.</textarea></label>
+      <div class="row">
+        <button class="btn" id="vCheck">Verificar IA local</button>
+        <button class="btn" id="vPull">Baixar modelo local (padrão ~1,9 GB)</button>
+        <button class="btn pri" id="vStart">Testar IA visual (8s)</button>
+        <button class="btn" id="vStop">Parar teste visual</button>
+        <button class="btn hide" id="vDownload">Baixar relatório visual</button>
+      </div>
+      <p class="small mut">Clique em Testar IA visual e use Alt+Tab. Aguarde a análise local; a primeira carga do modelo pode demorar. Pausar, Parar, modo observação e EMERGÊNCIA também cancelam o teste.</p>
+      <div id="vStatus" class="small" role="status" aria-live="polite"></div>
+
     </div>
     <div class="card">
       <h2>Vida e mana</h2>
@@ -285,7 +301,7 @@ const TOKEN = "__TOKEN__";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(path, body) {
-  const opt = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)};
+  const opt = body === undefined ? {headers:{"X-Token":TOKEN}} : {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)};
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
   opt.signal=controller.signal;
   try{
@@ -369,6 +385,35 @@ $('#qSave').onclick=async()=>{
   catch(e){msg($('#qError'),e.message);}
 };
 
+// ---------------- IA visual local
+let visualId=null;
+function renderVisual(v){
+  if(v.id)visualId=v.id;
+  $('#vStart').disabled=!!v.active;
+  $('#vPull').disabled=!!v.active;
+  $('#vDownload').classList.toggle('hide',!v.has_report);
+  const setup=v.setup||{};
+  const progress=setup.total?` · camada: ${Math.min(100,100*(setup.completed||0)/setup.total).toFixed(0)}%`:'';
+  if(v.note)$('#vStatus').textContent=`${v.state}: ${v.note} · cliques ${v.clicks||0}/${v.max_clicks||3}`+progress;
+}
+$('#vCheck').onclick=async()=>{try{
+  $('#vStatus').textContent='Verificando o Ollama local…';
+  const r=await api('/api/visual/check',{model:$('#vModel').value});
+  $('#vStatus').textContent=r.model_ready?`IA local pronta: ${r.model}. Abra o Tibia e inicie o teste.`:
+    `Ollama ${r.version} encontrado. Baixe o modelo local antes do teste.`;
+}catch(e){msg($('#vStatus'),e.message);}};
+$('#vPull').onclick=async()=>{try{renderVisual(await api('/api/visual/pull',{model:$('#vModel').value}));}catch(e){msg($('#vStatus'),e.message);}};
+$('#vStart').onclick=async()=>{try{
+  const r=await api('/api/visual/start',{model:$('#vModel').value,goal:$('#vGoal').value});
+  renderVisual(r);$('#vStatus').textContent=r.note;await poll();
+}catch(e){msg($('#vStatus'),e.message);}};
+$('#vStop').onclick=async()=>{try{renderVisual(await api('/api/visual/stop',{}));}catch(e){msg($('#vStatus'),e.message);}};
+$('#vDownload').onclick=async()=>{try{
+  const blob=await api('/api/visual/report?'+new URLSearchParams({id:visualId}));
+  const a=document.createElement('a'),url=URL.createObjectURL(blob);
+  a.href=url;a.download='Autobot-relatorio-visual.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+}catch(e){msg($('#vStatus'),e.message);}};
+
 // ---------------- painel
 document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => api("/api/control", {action: b.dataset.a}).catch(e => alert(e.message)));
 $("#bEmerg").onclick = () => api("/api/control", {action: "emergency"}).catch(e=>alert(e.message));
@@ -395,11 +440,13 @@ async function poll() {
   if(pollBusy)return;pollBusy=true;
   try {
     const st = await api("/api/status"); lastStatus = st;
-    $("#estado").textContent = st.estado + (st.pausa ? ` (${st.pausa})` : "");
+    const visual=st.visual||{},visualActing=visual.active&&!['downloading'].includes(visual.state);
+    $('#estado').textContent=visualActing?`IA VISUAL · ${visual.state}`:st.estado+(st.pausa?` (${st.pausa})`:'');
+    renderVisual(visual);
     $("#motivo").textContent = st.motivo;
     const starting=st.inicio?.active===true;
     $("#obs").checked = starting ? !st.inicio.execute : st.observacao;
-    $('#bStart').disabled=starting;
+    $('#bStart').disabled=starting||visualActing;
     $('#bStart').textContent=starting?(st.inicio.phase==='countdown'?`Iniciando em ${st.inicio.remaining_s}s…`:'Preparando o jogo…'):
       (st.modo==='real'?`Iniciar jogo (${st.inicio_delay_s??8}s)`:'Iniciar');
     $('#startSequence').classList.toggle('hide',!starting);
@@ -410,10 +457,11 @@ async function poll() {
     bar("hp", st.vida_pct ?? sn.extra?.hp_pct, (sn.hp?.value==null?sn.hp_percent?.confidence:sn.hp?.confidence));
     bar("mp", st.mana_pct ?? sn.extra?.mana_pct, (sn.mana?.value==null?sn.mana_percent?.confidence:sn.mana?.confidence));
     $('#autoCalibrationInfo').textContent=sn.extra?.auto_calibration||'';
+    $('#autoCalibrationInfo').classList.toggle('hide',visualActing);
     const pc = st.percepcao || {ok: {}, reasons: {}};
-    $("#setupHelp").classList.toggle("hide", st.sem_resposta || starting || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
-    $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : starting ? "warn" : "bad"}">${g}</span>`).join(" ");
-    $("#percwhy").textContent = starting ? st.inicio.note : Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
+    $("#setupHelp").classList.toggle("hide", st.sem_resposta || starting || visualActing || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
+    $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : (starting||visualActing) ? "warn" : "bad"}">${g}</span>`).join(" ");
+    $("#percwhy").textContent = visualActing ? "Teste visual em execução: a interpretação da imagem e a confirmação do deslocamento aparecem no painel da IA e no relatório." : starting ? st.inicio.note : Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
     const ld = st.ultima_decisao || {};
     $("#decisao").innerHTML = ld.t != null ? `<b>t=${ld.t}s · ${esc(ld.estado)}</b><br>${esc(ld.motivo)}<ul>${(ld.comandos || []).map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : "nenhuma ação ainda";
     const sup = sn.supplies && sn.supplies.value;

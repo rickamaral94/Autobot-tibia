@@ -39,13 +39,16 @@ def _json_default(o):
 
 
 class PanelServer:
-    def __init__(self, app, host: str = "127.0.0.1", port: int = 8765, capture_provider=None):
+    def __init__(self, app, host: str = "127.0.0.1", port: int = 8765, capture_provider=None, visual_service=None):
         if host not in ("127.0.0.1", "localhost"):
             raise ValueError("o painel só pode escutar em 127.0.0.1")
         self.app = app
         self.token = secrets.token_urlsafe(24)
         self._capture_provider = capture_provider
         self.capture = CalibrationCapture(self._capture_frame)
+        from ..visual.service import VisualService
+        self.visual = visual_service or VisualService(self._visual_desktop, app.log_dir / 'visual', self._visual_metadata)
+        app.visual_agent = self.visual
         panel = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -149,6 +152,12 @@ class PanelServer:
             h._send(200, {"path": cp, "data": data,
                          "default_data": official_calibration().model_dump(mode="json", exclude_none=True),
                          "tem_imagem": self.screenshot is not None})
+        elif url.path == '/api/visual/status':
+            h._send(200,self.visual.status())
+        elif url.path == '/api/visual/report':
+            if h.headers.get('X-Token') != self.token:
+                h._send(403,{'erro':'token inválido'});return
+            h._send(200,self.visual.read_report(q.get('id',[None])[0]),'application/zip')
         elif url.path == "/api/client-reference":
             from ..config.client_presets import official_reference
             h._send(200, official_reference())
@@ -175,6 +184,27 @@ class PanelServer:
         path = urlparse(h.path).path
         if path == "/api/control":
             h._send(200, {"estado": app.control(body.get("action", ""))})
+        elif path == '/api/visual/check':
+            h._send(200,self.visual.check(body.get('model','qwen3-vl:2b-instruct')))
+        elif path == '/api/visual/pull':
+            h._send(202,self.visual.pull(body.get('model','qwen3-vl:2b-instruct')))
+        elif path == '/api/visual/stop':
+            h._send(200,self.visual.stop())
+        elif path == '/api/visual/start':
+            if app.mode != 'real':raise ValueError('abra Cliente real para testar a IA visual')
+            if not app.lock.acquire(timeout=.25):raise RuntimeBusy('painel em reinicialização')
+            try:
+                if not app.ctrl.arbiter.enabled or app.ctrl.pause_kind == 'critico' or app.ctrl.progress_guard.confirmed or app.ctrl.state.value == 'ENCERRADO' or app.ctrl.arbiter.latched_reason or app.runtime.error or app.runtime.watchdog.tripped:
+                    raise ValueError('falha de execução; use Reiniciar antes do teste visual')
+                if app.ctrl.ctx.bb.transaction_interrupted or app.ctrl.ctx.bb.transaction or app.ctrl.arbiter.pending_mutations():
+                    raise ValueError('confira a transação pendente antes de mudar para IA visual')
+                app.control('pause')
+                self.visual.stop()
+                app.runtime.call(app.ctrl.set_observe,False)
+                result=self.visual.start(body.get('goal','Faça um pequeno deslocamento seguro no cenário.'),
+                                         body.get('model','qwen3-vl:2b-instruct'))
+            finally:app.lock.release()
+            h._send(202,result)
         elif path == "/api/economy/quotes":
             h._send(200, {"recorded":app.record_quotes(body.get("quotes",[]))})
         elif path == "/api/profile/validate":
@@ -278,6 +308,26 @@ class PanelServer:
     @screenshot.setter
     def screenshot(self, value):
         self.capture.set_image(value)
+
+    def _visual_desktop(self):
+        from ..visual.desktop import WindowDesktop
+        app=self.app
+        def parent_ok():
+            return bool(app.runtime and not app.runtime.error and not app.runtime.watchdog.tripped
+                        and app.ctrl.arbiter.enabled and not app.ctrl._stop_requested
+                        and app.ctrl.state.value == 'PAUSADO' and app.ctrl.pause_kind != 'critico'
+                        and not app.ctrl.progress_guard.confirmed)
+        return WindowDesktop(app.bundle.profile.safety.client_window_title,parent_ok,
+                             require_character_title=app.bundle.server.client.interface_preset=='tibia_official')
+
+    def _visual_metadata(self):
+        from ..app import environment_report
+        p=self.app.bundle.profile
+        return {'environment':environment_report(),'legacy_mode':p.session.mode,
+                'healing_rules':len(p.healing),'attack_rules':len(p.attacks),
+                'route_waypoints':{k:len(v.waypoints) for k,v in self.app.bundle.routes.items()},
+                'window_regex':p.safety.client_window_title,
+                'controller_state':self.app.ctrl.state.value}
 
     def _capture_frame(self):
         if self._capture_provider is not None:
@@ -414,5 +464,6 @@ class PanelServer:
         self.httpd.serve_forever()
 
     def shutdown(self):
+        self.visual.close()
         self.capture.close()
         self.httpd.shutdown()
