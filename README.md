@@ -1,6 +1,6 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.7 inclui um executável portátil `Autobot.exe`,
+**Windows sem Python/CMD:** a versão 0.3.8 inclui um executável portátil `Autobot.exe`,
 com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
@@ -45,6 +45,11 @@ Avaliação e resultados: [SESSOES-LONGAS-RODADA-3.md](docs/SESSOES-LONGAS-RODAD
 proficiency e mapas dos 16 andares; busca no painel/CLI, comparação consultiva de set e
 cotações locais por servidor/mundo. Cobertura medida, origem, licenças e limites:
 [CONHECIMENTO.md](docs/CONHECIMENTO.md).
+
+**Versão 0.3.8:** captura de calibração após cinco segundos, executada no servidor,
+com cancelamento e identificação do título capturado. Leituras desconhecidas não são
+apresentadas como personagem offline. O painel explica as pendências de configuração.
+Veja [CALIBRACAO-038.md](docs/CALIBRACAO-038.md).
 
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.

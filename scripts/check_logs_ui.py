@@ -8,6 +8,9 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
+import io
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -26,7 +29,14 @@ def main():
         output = args.output_dir or Path(tmp)
         output.mkdir(parents=True, exist_ok=True)
         app = BotApp(DEFAULT_PROFILE, mode="sim", log_dir=tmp, sim_speed=100)
-        srv = PanelServer(app, port=0)
+        capture_done=threading.Event();capture_times=[]
+        def capture_fixture():
+            capture_times.append(time.perf_counter())
+            image=io.BytesIO();Image.new('RGB',(160,100),'green').save(image,format='PNG')
+            capture_done.set()
+            return {"png":image.getvalue(),"window_title":"Tibia - Personagem teste",
+                    "focus_matches":False,"exact_title_regex":"^Tibia - Personagem teste$"}
+        srv = PanelServer(app, port=0, capture_provider=capture_fixture)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             with app.runtime.lock:
@@ -77,6 +87,26 @@ def main():
                 page.locator("#qSave").click()
                 page.wait_for_function("document.querySelector('#qResults').textContent.includes('NPC teste')")
                 page.screenshot(path=str(output / "knowledge-desktop.png"), full_page=True)
+                page.get_by_role("button", name="Calibração", exact=True).click()
+                page.wait_for_function("document.querySelector('#cyaml').value.includes('resolution')")
+                page.locator('#cCap').click()
+                page.wait_for_function("document.querySelector('#cmsg').textContent.includes('Alt+Tab')")
+                assert page.locator('#cCap').is_disabled() and not capture_times
+                page.locator('#cCancel').click()
+                page.wait_for_function("document.querySelector('#cmsg').textContent.includes('cancelada')")
+                assert not capture_times
+                queued=time.perf_counter()
+                page.locator('#cCap').click()
+                page.wait_for_function("document.querySelector('#cmsg').textContent.includes('Alt+Tab')")
+                other=browser.new_page();other.goto('about:blank');other.bring_to_front()
+                assert capture_done.wait(8), 'captura não ocorreu com painel em segundo plano'
+                assert capture_times[0]-queued>=5 and len(capture_times)==1
+                page.bring_to_front();other.close()
+                page.wait_for_function("document.querySelector('#cmsg').textContent.includes('concluída')")
+                assert 'Tibia - Personagem teste' in page.locator('#cCaptureInfo').inner_text()
+                page.locator('#cTest').click()
+                page.wait_for_function("document.querySelector('#cSteps').textContent.includes('ui_anchor')")
+                page.screenshot(path=str(output / "calibration-capture.png"), full_page=True)
                 page.get_by_role("button", name="Logs e aprendizado", exact=True).click()
                 page.screenshot(path=str(output / "logs-desktop.png"), full_page=True)
                 page.set_viewport_size({"width": 390, "height": 844})
@@ -85,7 +115,7 @@ def main():
                 assert not errors, errors
                 print(json.dumps({"ui": "passed", "page_rows": 500, "pagination": True,
                     "export": True, "html_escaped": True, "mobile_no_horizontal_overflow": True,
-                    "js_errors": errors}))
+                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "js_errors": errors}))
                 browser.close()
         finally:
             srv.shutdown()

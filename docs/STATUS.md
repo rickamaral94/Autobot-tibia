@@ -22,6 +22,10 @@ A **0.3.7** inclui conhecimento offline, mapa de referência, comparação consu
 equipamentos e cotações locais por contexto. Dados importados não confirmam atributos
 no servidor nem fornecem posição/percepção de jogo. Veja [CONHECIMENTO.md](CONHECIMENTO.md).
 
+A **0.3.8** adiciona captura atrasada/cancelável e diagnóstico de calibração.
+A captura é agendada no servidor e não depende do navegador em primeiro plano.
+Leitura desconhecida não confirma desconexão. Veja [CALIBRACAO-038.md](CALIBRACAO-038.md).
+
 ## Etapas
 
 | Etapa | Situação |

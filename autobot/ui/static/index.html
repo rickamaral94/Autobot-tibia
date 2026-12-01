@@ -98,6 +98,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
   <div class="grid" style="margin-top:12px">
     <div class="card"><h2>Planejamento</h2><div id="planejamento" class="small mut">aguardando observações</div><h2>Proteção de progresso</h2><div id="progresso" class="small mut">aguardando leituras de XP e nível</div></div>
     <div class="card"><h2>Diagnóstico e recuperação</h2><div id="diagnosticos" class="small mut">nenhuma falha recente</div><h2>Ações configuradas</h2><div id="capacidades" class="small"></div></div>
+    <div class="card hide" id="setupHelp"><h2>Configurar a leitura do jogo</h2><p>Abra Calibração, capture o jogo e defina a âncora da interface, as barras e suas cores. Preencha vida e mana máximas no perfil. Depois de salvar, clique em Reiniciar.</p><p class="small mut">Mantenha o modo observação durante a conferência. O perfil inicial está em manutenção e ainda não tem regras de cura/ataque configuradas.</p></div>
     <div class="card"><h2>Saúde da sessão</h2><div id="sessionHealth" class="small mut">aguardando amostras</div></div>
   </div>
   <div class="grid" style="margin-top:12px">
@@ -227,7 +228,8 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
     <p class="small mut">Base de referência: Tibia oficial. OTs podem reutilizar os controles e ajustar o layout, as hotkeys e as regras do servidor. A calibração continua específica para sua tela.</p>
     <div class="row">
       <button class="btn" id="cOfficial">Aplicar controles oficiais</button>
-      <button class="btn" id="cCap">Capturar tela</button>
+      <button class="btn" id="cCap">Capturar em 5 segundos</button>
+      <button class="btn hide" id="cCancel">Cancelar captura</button>
       <label class="btn">Carregar imagem<input type="file" id="cFile" accept="image/*" class="hide"></label>
       <select id="cField"></select>
       <select id="cMode"><option value="regiao">arrastar: definir região</option><option value="cor">clicar: amostrar cor</option></select>
@@ -236,7 +238,9 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <button class="btn pri" id="cSave">Salvar calibração</button>
     </div>
     <p class="small mut">Fluxo: capture a tela com o cliente aberto → escolha o campo → arraste sobre a barra/área → para barras, troque para "amostrar cor" e clique na parte cheia → teste a leitura e confira os percentuais com o cliente. Âncora da interface: escolha um elemento que nunca muda e recorte como template.</p>
-    <div id="cmsg"></div>
+    <p class="small mut">Ao capturar, use Alt+Tab para deixar o Tibia em primeiro plano durante os 5 segundos. Depois volte ao painel. A contagem é executada no servidor mesmo com o navegador em segundo plano.</p>
+    <div id="cmsg" role="status" aria-live="polite"></div><div id="cCaptureInfo" class="small"></div>
+    <div id="cSteps" class="small"></div>
     <div style="overflow:auto"><canvas id="ccanvas" width="10" height="10"></canvas></div>
     <div class="grid" style="margin-top:10px">
       <div><h2>Calibração (JSON; salva como YAML)</h2><textarea id="cyaml" spellcheck="false" style="min-height:300px"></textarea></div>
@@ -396,6 +400,7 @@ async function poll() {
     const sn = st.snapshot || {};
     bar("hp", st.vida_pct, sn.hp && sn.hp.confidence); bar("mp", st.mana_pct, sn.mana && sn.mana.confidence);
     const pc = st.percepcao || {ok: {}, reasons: {}};
+    $("#setupHelp").classList.toggle("hide", st.sem_resposta || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
     $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : "bad"}">${g}</span>`).join(" ");
     $("#percwhy").textContent = Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
     const ld = st.ultima_decisao || {};
@@ -579,8 +584,14 @@ $("#cOfficial").onclick = async () => {try {
 } catch(e) {msg($("#cmsg"),e.message,false);}};
 function syncFromText() { try { calib = JSON.parse($("#cyaml").value); return true; } catch { return false; } }
 function syncToText() { $("#cyaml").value = JSON.stringify(calib, null, 2); }
-async function loadImage() {
-  const blob = await api("/api/calibration/image"); const img = new Image(); img.onload = () => { cimg = img; if (syncFromText()) { calib.resolution = [img.width, img.height]; syncToText(); } drawCalib(); }; img.src = URL.createObjectURL(blob);
+async function loadImage(shouldApply=()=>true, imageId=null) {
+  const blob = await api("/api/calibration/image"+(imageId?"?"+new URLSearchParams({id:imageId}):""));
+  await new Promise((resolve,reject)=>{
+    const img=new Image(),url=URL.createObjectURL(blob);
+    img.onload=()=>{try{if(!shouldApply()){resolve();return;}cimg=img;if(syncFromText()){calib.resolution=[img.width,img.height];syncToText();}drawCalib();resolve();}catch(e){reject(e);}finally{URL.revokeObjectURL(url);}};
+    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Não foi possível abrir a imagem capturada.'));};
+    img.src=url;
+  });
 }
 function regionOf(f) { const v = calib[f]; if (!v) return null; return FIELDS[f] === "reg" ? v : v.region; }
 function drawCalib() {
@@ -614,9 +625,53 @@ function sampleColor(x, y) {
 }
 $("#cField").onchange = drawCalib;
 $("#cFile").onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = async () => { await api("/api/calibration/upload", {png_base64: rd.result}); loadImage(); }; rd.readAsDataURL(f); };
-$("#cCap").onclick = async () => { try { await api("/api/calibration/capture", {}); loadImage(); } catch (e) { msg($("#cmsg"), e.message); } };
-$("#cTest").onclick = async () => { try { const r = await api("/api/calibration/test", {yaml: $("#cyaml").value}); $("#cres").textContent = JSON.stringify(r, null, 2); } catch (e) { msg($("#cmsg"), e.message); } };
-$("#cSave").onclick = async () => { try { const r = await api("/api/calibration/save", {yaml: $("#cyaml").value}); msg($("#cmsg"), "Salvo em " + r.path, true); } catch (e) { msg($("#cmsg"), e.message); } };
+let captureId=null,captureTimer=null,capturePolling=false;
+function captureControls(busy){
+  for(const id of ['cCap','cFile','cTest','cSave','cTpl'])$('#'+id).disabled=busy;
+  $('#cCancel').classList.toggle('hide',!busy);
+  if(!busy){$('#cCap').textContent='Capturar em 5 segundos';clearTimeout(captureTimer);}
+}
+async function pollCapture(){
+  if(!captureId||capturePolling)return;
+  capturePolling=true;const id=captureId;
+  try{
+    const state=await api('/api/calibration/capture/status?'+new URLSearchParams({id}));
+    if(captureId!==id)return;
+    if(state.state==='waiting'||state.state==='capturing'){
+      $('#cCap').textContent=state.state==='waiting'?`Capturando em ${state.remaining_s}s…`:'Capturando…';
+      msg($('#cmsg'),state.state==='waiting'?`Captura em ${state.remaining_s}s. Use Alt+Tab para abrir o Tibia. Volte ao painel depois da captura.`:'Capturando a tela. Aguarde…',true);
+      captureTimer=setTimeout(pollCapture,400);return;
+    }
+    if(state.state==='ready'){
+      await loadImage(()=>captureId===id,id);if(captureId!==id)return;
+      msg($('#cmsg'),'Captura concluída. Defina as regiões/cores e teste a leitura. Salvar não aplica ao robô até clicar em Reiniciar.',true);
+      $('#cCaptureInfo').innerHTML=state.window_title?`<p>Janela na captura: <b>${esc(state.window_title)}</b></p>`+
+        (/autobot.*painel|painel.*autobot/i.test(state.window_title)?'<p class="warn">A captura ainda mostra o painel. Repita a captura e use Alt+Tab para deixar o jogo em primeiro plano durante os 5 segundos.</p>':state.focus_matches===false?`<p class="warn">Se a imagem mostra o jogo, confira o título em Perfil e regras → safety.client_window_title. Título exato para o perfil:</p><code style="overflow-wrap:anywhere">${esc(state.exact_title_regex)}</code>`:''):
+        '<p>Não foi possível confirmar o título da janela. Confira o foco e o título no perfil.</p>';
+    }else if(state.state==='failed'){throw new Error(state.error||'Falha ao capturar a tela.');}
+    else{msg($('#cmsg'),'Captura cancelada. A imagem anterior foi preservada.',true);}
+    captureId=null;captureControls(false);
+  }catch(e){if(captureId===id){captureId=null;captureControls(false);msg($('#cmsg'),e.message);}}
+  finally{capturePolling=false;}
+}
+$('#cCap').onclick=async()=>{
+  if(captureId)return;
+  captureControls(true);$('#cCaptureInfo').textContent='';
+  try{const state=await api('/api/calibration/capture',{});captureId=state.id;await pollCapture();}
+  catch(e){captureId=null;captureControls(false);msg($('#cmsg'),e.message);}
+};
+$('#cCancel').onclick=async()=>{
+  const id=captureId;if(!id)return;
+  try{const state=await api('/api/calibration/capture/cancel',{id});if(captureId!==id)return;if(state.state==='ready'){await pollCapture();return;}captureId=null;captureControls(false);msg($('#cmsg'),'Captura cancelada. A imagem anterior foi preservada.',true);}
+  catch(e){msg($('#cmsg'),e.message);}
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&captureId){clearTimeout(captureTimer);pollCapture();}});
+$("#cTest").onclick = async () => { try {
+  const r=await api('/api/calibration/test',{yaml:$('#cyaml').value});$('#cres').textContent=JSON.stringify(r,null,2);
+  const p=r.resumo;$('#cSteps').innerHTML=`<p>Vida: ${p.vida_pct==null?'desconhecida':p.vida_pct+'%'} · Mana: ${p.mana_pct==null?'desconhecida':p.mana_pct+'%'} · Interface: ${p.interface_ok===true?'reconhecida':'não reconhecida'}</p>`+
+    '<ul>'+(r.pendencias||[]).map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>';
+} catch(e){msg($('#cmsg'),e.message);} };
+$("#cSave").onclick = async () => { try { const r = await api("/api/calibration/save", {yaml: $("#cyaml").value}); msg($("#cmsg"), "Calibração salva. Clique em Reiniciar no painel para aplicar. Arquivo: " + r.path, true); } catch (e) { msg($("#cmsg"), e.message); } };
 $("#cTpl").onclick = async () => { if (!syncFromText()) return; const f = $("#cField").value; const c = calib[f]; if (!c || !c.region || !c.file) return alert("Selecione um campo de template (ui_anchor, login_screen, death_dialog) com região definida");
   try { await api("/api/calibration/template", {region: c.region, file: c.file}); msg($("#cmsg"), "Template salvo: " + c.file, true); } catch (e) { msg($("#cmsg"), e.message); } };
 
