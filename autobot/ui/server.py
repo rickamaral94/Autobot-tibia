@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import secrets
 import shutil
 import time
@@ -22,6 +23,7 @@ from ..config.loader import ConfigError, load_bundle, read_yaml, validate_bundle
 from ..config.models import CharacterProfile, Route, ServerProfile
 from ..modules.navigation import RouteRecorder
 from ..runtime import RuntimeBusy
+from .capture import CalibrationCapture
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -37,12 +39,13 @@ def _json_default(o):
 
 
 class PanelServer:
-    def __init__(self, app, host: str = "127.0.0.1", port: int = 8765):
+    def __init__(self, app, host: str = "127.0.0.1", port: int = 8765, capture_provider=None):
         if host not in ("127.0.0.1", "localhost"):
             raise ValueError("o painel só pode escutar em 127.0.0.1")
         self.app = app
         self.token = secrets.token_urlsafe(24)
-        self.screenshot: bytes | None = None
+        self._capture_provider = capture_provider
+        self.capture = CalibrationCapture(self._capture_frame)
         panel = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -149,11 +152,14 @@ class PanelServer:
         elif url.path == "/api/client-reference":
             from ..config.client_presets import official_reference
             h._send(200, official_reference())
+        elif url.path == "/api/calibration/capture/status":
+            h._send(200, self.capture.status(q.get("id",[None])[0]))
         elif url.path == "/api/calibration/image":
-            if self.screenshot is None:
+            image = self.capture.read_image(q.get("id",[None])[0])
+            if image is None:
                 h._send(404, {"erro": "nenhuma imagem"})
             else:
-                h._send(200, self.screenshot, "image/png")
+                h._send(200, image, "image/png")
         elif url.path == "/api/environment":
             from ..app import environment_report
             rep = environment_report()
@@ -226,15 +232,11 @@ class PanelServer:
             self.screenshot = self._to_png(raw)
             h._send(200, {"ok": True})
         elif path == "/api/calibration/capture":
-            if app.mode == "sim":
+            if app.mode == "sim" and self._capture_provider is None:
                 raise ValueError("captura de tela indisponível no modo simulador; envie uma imagem")
-            from ..perception.screen import mss_capture
-            from PIL import Image
-            img = mss_capture()()
-            buf = io.BytesIO()
-            Image.fromarray(img).save(buf, "PNG")
-            self.screenshot = buf.getvalue()
-            h._send(200, {"ok": True})
+            h._send(202, self.capture.start())
+        elif path == "/api/calibration/capture/cancel":
+            h._send(200, self.capture.cancel(body.get("id")))
         elif path == "/api/calibration/test":
             h._send(200, self._calib_test(body["yaml"]))
         elif path == "/api/calibration/save":
@@ -264,6 +266,33 @@ class PanelServer:
             h._send(200, {"ok": True, "file": name})
         else:
             h._send(404, {"erro": "não encontrado"})
+
+    @property
+    def screenshot(self):
+        with self.capture.lock:
+            return self.capture.image
+
+    @screenshot.setter
+    def screenshot(self, value):
+        self.capture.set_image(value)
+
+    def _capture_frame(self):
+        if self._capture_provider is not None:
+            return self._capture_provider()
+        from ..io.desktop import active_window_title
+        from ..perception.screen import mss_capture
+        from PIL import Image
+        before = active_window_title()
+        img = mss_capture()()
+        after = active_window_title()
+        buf = io.BytesIO()
+        Image.fromarray(img).save(buf, "PNG")
+        title = before if before == after else None
+        pattern = self.app.bundle.profile.safety.client_window_title
+        return {"png":buf.getvalue(), "window_title":title, "title_changed":before != after,
+                "configured_title_regex":pattern,
+                "focus_matches":bool(re.search(pattern,title)) if pattern and title else None,
+                "exact_title_regex":"^"+re.escape(title)+"$" if title else None}
 
     # ------------------------------------------------------------------
     def _require_idle(self):
@@ -327,6 +356,22 @@ class PanelServer:
                           "linhas_battle_list": len(s.creatures.value or []),
                           "barras_na_tela_de_jogo": len(s.extra.get("creature_tiles", []))},
                **out}
+        from ..perception.validator import PerceptionValidator
+        health = PerceptionValidator(self.app.bundle.profile.safety.min_confidence,
+                                     self.app.bundle.profile.safety.max_observation_age_s).check(s,0)
+        out["diagnostico"] = health.to_dict()
+        pending = []
+        if c.ui_anchor is None or not (c._base / c.ui_anchor.file).is_file():
+            pending.append("Defina ui_anchor e recorte um template de um elemento fixo da interface.")
+        for name,label in (("hp_bar","vida"),("mana_bar","mana")):
+            cfg = getattr(c,name)
+            if cfg is None or not cfg.fill:
+                pending.append(f"Defina a região e amostre a cor da barra de {label}.")
+        if not v.hp_max or not v.mana_max:
+            pending.append("Preencha vitals.hp_max e vitals.mana_max em Perfil e regras com os valores do personagem.")
+        if not self.app.bundle.profile.healing:
+            pending.append("Nenhuma regra de cura/mana configurada. O perfil inicial não executa ações só por abrir o jogo.")
+        out["pendencias"] = pending
         out["tempo_ms"] = round(ms, 1)
         return out
 
@@ -334,4 +379,5 @@ class PanelServer:
         self.httpd.serve_forever()
 
     def shutdown(self):
+        self.capture.close()
         self.httpd.shutdown()

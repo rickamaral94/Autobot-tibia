@@ -64,14 +64,16 @@ class PerceptionValidator:
             self._same_ts += 1
         else:
             self._same_ts = 0
-        conn = snap.connection.value if snap.connection.known else None
+        conn_issue = self._usable(snap, now, "connection")
+        conn = snap.connection.value if conn_issue is None else None
         h.connection = conn
         h.ok["connection"] = conn is not None
         if conn is None:
-            h.reasons["connection"] = "estado de conexão desconhecido"
+            h.reasons["connection"] = conn_issue or "estado de conexão desconhecido"
         ui = snap.ui_ok
-        if not ui.known or not ui.value:
-            h.reasons["ui"] = "interface não reconhecida (mudança inesperada?)"
+        ui_issue = self._usable(snap, now, "ui_ok")
+        if ui_issue is not None or not ui.value:
+            h.reasons["ui"] = ui.note or ui_issue or "interface não reconhecida; confira a calibração"
         elif self._same_ts >= 3:
             h.reasons["ui"] = "imagem congelada (mesma leitura repetida)"
         else:
@@ -101,7 +103,9 @@ class PerceptionValidator:
             self._set(h, "inventory", self._usable(snap, now, "supplies", "capacity"))
         else:
             for g in ("vitals", "position", "creatures", "inventory"):
-                h.reasons[g] = "personagem não está online"
+                h.reasons[g] = ("conexão não confirmada pela leitura; calibre e teste a interface" if conn is None
+                                else "cliente carregando" if conn == Connection.LOADING
+                                else "personagem offline confirmado pela leitura")
         if not h.ok["ui"]:
             for g in ("vitals", "position", "creatures", "inventory"):
                 if h.ok[g]:
