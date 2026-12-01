@@ -35,6 +35,7 @@ from .types import Clock, Connection
 
 
 class State(str, Enum):
+    AGUARDANDO_INICIO = "AGUARDANDO_INICIO"
     PREPARAR = "PREPARAR"
     IR_PARA_CACA = "IR_PARA_CACA"
     CACAR = "CACAR"
@@ -106,6 +107,8 @@ class Controller:
         self.history: list = []
         self.last_tick_t = clock.now()
         self.ticks = 0
+        self.startup = None
+        self._recovery_frames = 0
         self.started = False
         self._stop_requested = None
         self.emergency_cause: Optional[str] = None
@@ -124,8 +127,82 @@ class Controller:
 
     @serialized
     def set_observe(self, on: bool) -> None:
+        if on and self.startup is not None:
+            self._pause("usuario", "Início automático cancelado: modo observação selecionado.")
         self.arbiter.observe = on
         self.log.emit(self.clock.now(), "controle", f"Modo observação {'ativado' if on else 'desativado'}")
+
+    @serialized
+    def arm_start(self, execute: bool = True) -> None:
+        """O clique real solicita execução; os primeiros comandos aguardam troca de janela e leitura."""
+        if self.arbiter.latched_reason or self._stop_requested or not self.arbiter.enabled:
+            raise ValueError("execução bloqueada; use Reiniciar após conferir a falha")
+        if self.state == State.ENCERRADO:
+            raise ValueError("sessão encerrada: use Reiniciar para iniciar uma nova sessão")
+        if self.startup is not None or self.state != State.PAUSADO:
+            return
+        if self.pause_kind == 'critico' or self.progress_guard.confirmed or self.ctx.bb.transaction_interrupted:
+            raise ValueError("confira a falha crítica/transação antes de retomar; o início automático não a ignora")
+        from .startup import StartSequence
+        cfg = self.bundle.profile.safety
+        self.startup = StartSequence(self.clock.now(),cfg.startup_delay_s,cfg.startup_timeout_s,execute)
+        self.arbiter.discard_proposals()
+        self._go(State.AGUARDANDO_INICIO,"Início solicitado: troque para a janela do Tibia.")
+
+    def _required_perception_groups(self):
+        return ("ui", "vitals") if self.bundle.profile.session.mode == "manutencao" else \
+               ("ui", "vitals", "position", "creatures", "inventory")
+
+    def _startup_profile_pending(self):
+        p = self.bundle.profile
+        if p.session.mode == 'manutencao':
+            if not any(r.enabled for r in p.healing) and not p.rest.food_hotkey and not p.emergency.escape_hotkey:
+                return 'Perfil em manutenção sem ações configuradas: faltam atalhos de cura/mana/comida. Este perfil não contém uma rotina de caça.'
+        else:
+            empty = [name for name,route in self.bundle.routes.items() if not route.waypoints]
+            if empty:
+                return 'Rotas ainda vazias: '+', '.join(empty)+'. A calibração de barras não cria trajetos de caça.'
+        return None
+
+    def _tick_startup(self, snap, health, now):
+        seq = self.startup
+        self.arbiter.discard_proposals()
+        # Nenhum handler/árbitro executa enquanto a preparação está ativa.
+        if not self.arbiter.enabled or self.arbiter.latched_reason:
+            self._pause('critico',self.arbiter.disabled_reason or self.arbiter.latched_reason)
+            return
+        if now < seq.requested_at+seq.delay_s:
+            seq.phase = 'countdown'
+            seq.note = f"Início em {seq.status(now)['remaining_s']}s. Use Alt+Tab para deixar o Tibia em primeiro plano."
+        elif now-seq.requested_at-seq.delay_s >= seq.timeout_s:
+            self._pause('usuario','Preparação não concluída: '+(seq.note or 'nenhuma leitura válida disponível'))
+            return
+        elif not self.arbiter.backend.is_target_focused():
+            seq.phase, seq.good_frames = 'waiting_focus', 0
+            seq.note = 'Aguardando o Tibia em primeiro plano. O início continuará automaticamente.'
+        elif not health.is_ok('connection',*self._required_perception_groups()):
+            seq.phase, seq.good_frames = 'calibrating', 0
+            reason = snap.ui_ok.note if not health.ok['ui'] else health.why(*self._required_perception_groups())
+            seq.note = 'Preparando a leitura: '+(reason or snap.extra.get('auto_calibration') or 'aguardando calibração')
+        elif self._startup_profile_pending():
+            seq.phase, seq.good_frames = 'waiting_profile', 0
+            seq.note = self._startup_profile_pending()
+        elif seq.last_snapshot_ts is not None and snap.ts <= seq.last_snapshot_ts:
+            seq.phase, seq.good_frames = 'calibrating', 0
+            seq.note = 'Aguardando uma nova captura com horário atualizado.'
+        else:
+            seq.last_snapshot_ts = snap.ts
+            seq.phase = 'stabilizing'
+            seq.good_frames += 1
+            required = max(3,self.bundle.profile.safety.perception_recover_frames)
+            seq.note = f"Leitura confirmada: {seq.good_frames}/{required}. O início será automático."
+            if seq.good_frames >= required:
+                execute = seq.execute
+                self._go(State.PAUSADO,'Preparação concluída; iniciando a sessão configurada.')
+                self.set_observe(not execute)
+                self.start()
+                return
+        self.reason = seq.note
 
     @serialized
     def start(self) -> None:
@@ -182,6 +259,7 @@ class Controller:
 
     def emergency_stop(self, reason: str = "tecla de emergência") -> None:
         """Parada imediata: nenhuma ação é enviada depois disto."""
+        self.startup = None
         self._stop_requested = reason
         self.arbiter.disable(reason)
         # Não bloqueia a interface esperando uma captura nativa que deixou de responder.
@@ -210,6 +288,8 @@ class Controller:
     # -------------------------------------------------------------- helpers
     def _go(self, new: State, reason: str) -> None:
         now = self.clock.now()
+        if new != State.AGUARDANDO_INICIO:
+            self.startup = None
         if new != self.state:
             self.log.emit(now, "estado", f"{self.state.value} -> {new.value}: {reason}",
                           de=self.state.value, para=new.value)
@@ -239,6 +319,7 @@ class Controller:
 
     def _pause(self, kind: str, reason: str) -> None:
         self.arbiter.discard_proposals()
+        self._recovery_frames = 0
         if self.ctx.bb.transaction or self.ctx.bb.transaction_interrupted or self.arbiter.pending_mutations():
             self.ctx.bb.transaction_interrupted = True
             kind = "critico"
@@ -353,6 +434,9 @@ class Controller:
         health = self.validator.check(snap, now)
         self.ctx.update(snap, health)
         self.ctx.bb.flags["state"] = self.state.value
+        if self.startup is not None:
+            self._tick_startup(snap, health, now)
+            return
         if self.started and self.state not in (State.PAUSADO, State.ENCERRADO):
             self.planner.update(self.state.value, observe=self.observe)
             self.planner.evaluate()
@@ -431,16 +515,16 @@ class Controller:
             return False
         if self.state == State.PAUSADO:
             # condição de recuperação definida: somente pausa por percepção, após N leituras boas
+            self._recovery_frames = self._recovery_frames+1 if health.is_ok(*self._required_perception_groups()) else 0
             if self.pause_kind == "percepcao" and p.safety.auto_resume_after_perception \
-                    and health.good_streak >= p.safety.perception_recover_frames:
+                    and self._recovery_frames >= p.safety.perception_recover_frames:
                 self.arbiter.clear_pending()
                 self._go(State.PREPARAR, f"percepção estável por {health.good_streak} leituras; "
                          f"retomando pela reavaliação")
                 return True
             return False
         # percepção inconsistente
-        groups = ("ui", "vitals") if p.session.mode == "manutencao" else \
-            ("ui", "vitals", "position", "creatures", "inventory")
+        groups = self._required_perception_groups()
         if not health.is_ok(*groups):
             self._pause("percepcao", f"leitura inconsistente: {health.why(*groups)}")
             return False
@@ -857,6 +941,7 @@ class Controller:
         ctx = self.ctx
         snap = ctx.snap
         return {
+            "inicio": self.startup.status(self.clock.now()) if self.startup else {"active":False},
             "estado": self.state.value,
             "motivo": self.reason,
             "pausa": self.pause_kind if self.state == State.PAUSADO else None,

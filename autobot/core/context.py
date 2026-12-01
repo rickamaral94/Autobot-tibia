@@ -105,7 +105,7 @@ class Ctx:
             return 100.0 * s.hp.value / s.hp_max.value
         if s.hp.known and self.profile.vitals.hp_max:
             return 100.0 * s.hp.value / self.profile.vitals.hp_max
-        return s.extra.get("hp_pct")
+        return s.hp_pct()
 
     def mana_pct(self) -> Optional[float]:
         s = self.snap
@@ -115,7 +115,7 @@ class Ctx:
             return 100.0 * s.mana.value / s.mana_max.value
         if s.mana.known and self.profile.vitals.mana_max:
             return 100.0 * s.mana.value / self.profile.vitals.mana_max
-        return s.extra.get("mana_pct")
+        return s.mana_pct()
 
     def item_value(self, item: str) -> int:
         info = self.server.items.get(item)

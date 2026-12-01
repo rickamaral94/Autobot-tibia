@@ -64,7 +64,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
     <div class="card">
       <h2>Controle</h2>
       <div class="row">
-        <button class="btn pri" data-a="start">Iniciar</button>
+        <button class="btn pri" id="bStart" data-a="start">Iniciar</button>
         <button class="btn" data-a="pause">Pausar</button>
         <button class="btn" data-a="resume">Retomar</button>
         <button class="btn" data-a="stop">Parar</button>
@@ -73,6 +73,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <p class="row"><label><input type="checkbox" id="obs"> Modo observação (mostra decisões, não executa)</label></p>
       <div class="state" id="estado">—</div>
       <div id="motivo" class="mut"></div>
+      <div id="startSequence" class="msg hide" role="status" aria-live="polite"></div>
       <div id="desativado" class="msg err hide"></div>
       <p class="small mut" id="modo"></p>
     </div>
@@ -396,17 +397,23 @@ async function poll() {
     const st = await api("/api/status"); lastStatus = st;
     $("#estado").textContent = st.estado + (st.pausa ? ` (${st.pausa})` : "");
     $("#motivo").textContent = st.motivo;
-    $("#obs").checked = st.observacao;
+    const starting=st.inicio?.active===true;
+    $("#obs").checked = starting ? !st.inicio.execute : st.observacao;
+    $('#bStart').disabled=starting;
+    $('#bStart').textContent=starting?(st.inicio.phase==='countdown'?`Iniciando em ${st.inicio.remaining_s}s…`:'Preparando o jogo…'):
+      (st.modo==='real'?`Iniciar jogo (${st.inicio_delay_s??8}s)`:'Iniciar');
+    $('#startSequence').classList.toggle('hide',!starting);
+    $('#startSequence').textContent=starting?st.inicio.note:'';
     const d = $("#desativado"); d.classList.toggle("hide", !st.execucao_desativada); d.textContent = "Execução desativada: " + (st.execucao_desativada || "");
     $("#modo").textContent = `Modo: ${st.modo === "sim" ? "simulador" : "cliente real"} · perfil: ${st.perfil} · ${st.tempo_no_estado}s no estado` + (st.watchdog ? " · WATCHDOG DISPARADO" : "") + (st.erro_laco ? " · erro: " + st.erro_laco : "");
     const sn = st.snapshot || {};
-    bar("hp", st.vida_pct ?? sn.extra?.hp_pct, sn.hp && sn.hp.confidence);
-    bar("mp", st.mana_pct ?? sn.extra?.mana_pct, sn.mana && sn.mana.confidence);
+    bar("hp", st.vida_pct ?? sn.extra?.hp_pct, (sn.hp?.value==null?sn.hp_percent?.confidence:sn.hp?.confidence));
+    bar("mp", st.mana_pct ?? sn.extra?.mana_pct, (sn.mana?.value==null?sn.mana_percent?.confidence:sn.mana?.confidence));
     $('#autoCalibrationInfo').textContent=sn.extra?.auto_calibration||'';
     const pc = st.percepcao || {ok: {}, reasons: {}};
-    $("#setupHelp").classList.toggle("hide", st.sem_resposta || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
-    $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : "bad"}">${g}</span>`).join(" ");
-    $("#percwhy").textContent = Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
+    $("#setupHelp").classList.toggle("hide", st.sem_resposta || starting || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
+    $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : starting ? "warn" : "bad"}">${g}</span>`).join(" ");
+    $("#percwhy").textContent = starting ? st.inicio.note : Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
     const ld = st.ultima_decisao || {};
     $("#decisao").innerHTML = ld.t != null ? `<b>t=${ld.t}s · ${esc(ld.estado)}</b><br>${esc(ld.motivo)}<ul>${(ld.comandos || []).map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : "nenhuma ação ainda";
     const sup = sn.supplies && sn.supplies.value;

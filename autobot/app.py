@@ -171,11 +171,14 @@ class BotApp:
         c = self.ctrl
         rt = self.runtime
         if action == "start":
-            rt.call(c.start)
+            rt.call(c.arm_start, True) if self.mode == "real" else rt.call(c.start)
         elif action == "pause":
             rt.call(c.pause)
         elif action == "resume":
-            rt.call(c.resume)
+            if self.mode == "real" and c.pause_kind != "critico":
+                rt.call(c.arm_start, not c.observe)
+            else:
+                rt.call(c.resume)
         elif action == "stop":
             rt.call(c.stop)
         elif action == "emergency":
@@ -213,7 +216,7 @@ class BotApp:
         st = dict(self._last_status or {})
         st.update(estado="SEM_RESPOSTA", sem_resposta=True, modo=self.mode, perfil=str(self.profile_path),
             motivo="Atualização indisponível. Use EMERGÊNCIA para cancelar novas entradas; após falha, use Reiniciar.",
-            snapshot=None, percepcao=None, vida_pct=None, mana_pct=None, sim=None,
+            snapshot=None, percepcao=None, vida_pct=None, mana_pct=None, sim=None, inicio={"active":False},
             execucao_desativada=self.ctrl.arbiter.disabled_reason, erro_laco=self.runtime.error,
             watchdog=self.runtime.watchdog.tripped, observacao=self.ctrl.observe, tempo_no_estado=None)
         return st
@@ -221,6 +224,7 @@ class BotApp:
     def _status_locked(self):
         st = self.ctrl.status()
         st["modo"] = self.mode
+        st["inicio_delay_s"] = self.bundle.profile.safety.startup_delay_s
         st["perfil"] = str(self.profile_path)
         st["gravando_rota"] = self.recorder.to_route() if self.recorder else None
         st["alertas"] = self.ctrl.log.alerts(40)

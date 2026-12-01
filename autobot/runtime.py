@@ -114,7 +114,7 @@ class BotRuntime:
         if not self.lock.acquire(timeout=.25):
             raise RuntimeBusy("ciclo de controle ocupado; EMERGÊNCIA continua disponível")
         try:
-            if (self.watchdog.tripped or self.error) and getattr(fn, "__name__", "") in ("start", "resume", "start_training"):
+            if (self.watchdog.tripped or self.error) and getattr(fn, "__name__", "") in ("start", "arm_start", "resume", "start_training"):
                 raise ValueError("falha de execução detectada; use Reiniciar antes de iniciar outra sessão")
             return fn(*args, **kwargs)
         finally:

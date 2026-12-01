@@ -129,10 +129,24 @@ def main():
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.screenshot(path=str(output / "logs-mobile.png"), full_page=True)
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                # O mesmo botão do painel usa preparação no modo real e permite cancelar.
+                app.control('reset')
+                app.mode='real'
+                app.bundle.profile.safety.startup_delay_s=60
+                page.get_by_role('button',name='Painel',exact=True).click()
+                page.wait_for_function("document.querySelector('#bStart').textContent.includes('Iniciar jogo')")
+                before_commands=app.ctrl.arbiter.sent_count
+                page.locator('#bStart').click()
+                page.wait_for_function("document.querySelector('#startSequence').textContent.includes('Alt+Tab')")
+                assert page.locator('#bStart').is_disabled()
+                assert app.ctrl.arbiter.sent_count==before_commands
+                page.get_by_role('button',name='Pausar',exact=True).click()
+                page.wait_for_function("document.querySelector('#startSequence').classList.contains('hide')")
+                assert app.ctrl.startup is None and not page.locator('#bStart').is_disabled()
                 assert not errors, errors
                 print(json.dumps({"ui": "passed", "page_rows": 500, "pagination": True,
                     "export": True, "html_escaped": True, "mobile_no_horizontal_overflow": True,
-                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "js_errors": errors}))
+                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "start_countdown_cancel":True, "js_errors": errors}))
                 browser.close()
         finally:
             srv.shutdown()

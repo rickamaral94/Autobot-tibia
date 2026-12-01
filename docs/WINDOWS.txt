@@ -59,3 +59,16 @@ ja configurados no perfil continuam disponiveis. Layouts nao reconhecidos ainda
 podem usar os controles manuais; auto_detect: false desativa o reconhecimento.
 Isso configura a leitura basica: cura, ataques, rotas, inventario e demais acoes
 continuam dependendo de regras e leituras proprias. O modo observacao permanece.
+
+INICIAR COM TEMPO PARA ALT+TAB (0.3.10)
+Clique em Iniciar jogo (8s) e use Alt+Tab para deixar o Tibia em primeiro plano.
+A contagem roda no servidor e continua com o navegador em segundo plano. Depois
+do prazo, o bot espera foco, calibracao e leituras estaveis e habilita a execucao
+sem outro clique. Pausar, Parar, EMERGENCIA e selecionar observacao cancelam a
+preparacao. Nunca ha um timer separado capaz de iniciar uma sessao cancelada.
+
+Regras que usam somente porcentagem podem funcionar sem OCR dos maximos de HP e
+mana. Custos/reservas absolutos continuam exigindo leitura absoluta. O perfil de
+fabrica permanece em manutencao e sem atalhos de acoes: se faltar uma rotina ou
+rota, o painel informa a pendencia em vez de dizer que esta jogando. Barras
+reconhecidas nao fornecem automaticamente hotkeys, rotas, inventario e comercio.
