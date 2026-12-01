@@ -18,6 +18,10 @@ reativação indevida após watchdog e espera indefinida do painel durante captu
 Inclui métricas do laço e cache das estatísticas de rota. Resultados e limites:
 [SESSOES-LONGAS-RODADA-3.md](SESSOES-LONGAS-RODADA-3.md).
 
+A **0.3.7** inclui conhecimento offline, mapa de referência, comparação consultiva de
+equipamentos e cotações locais por contexto. Dados importados não confirmam atributos
+no servidor nem fornecem posição/percepção de jogo. Veja [CONHECIMENTO.md](CONHECIMENTO.md).
+
 ## Etapas
 
 | Etapa | Situação |

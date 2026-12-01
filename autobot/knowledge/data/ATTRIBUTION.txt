@@ -1,0 +1,44 @@
+Autobot — base de conhecimento de referência, 0.3.7
+
+DADOS DO TIBIAWIKI
+TibiaWiki e seus contribuidores: https://tibia.fandom.com/
+Licença dos dados derivados da wiki: Creative Commons Attribution-ShareAlike
+3.0 Unported (CC BY-SA 3.0): https://creativecommons.org/licenses/by-sa/3.0/
+Política da fonte: https://www.fandom.com/licensing
+Os dados adaptados da wiki neste catálogo permanecem sob a mesma licença.
+A licença dos dados não altera a licença do código do Autobot.
+
+Importações intermediárias:
+- adamgalon/tibia-equipment-optimizer, data/: equipamentos, criaturas,
+  estatísticas de loot, locais de caça, imbuements e proficiency.
+  https://github.com/adamgalon/tibia-equipment-optimizer
+  Commit, URLs, revisões da wiki e datas originais registrados no catálogo/manifesto.
+  Foi reutilizado o conjunto de dados CC BY-SA, não o código desse projeto.
+- ByteWizards-de/tibiadata / TibiaData de ByteWizards: índice de nomes e fatos
+  de poções extraídos do TibiaWiki. Não confundir com api.tibiadata.com.
+  https://github.com/ByteWizards-de/tibiadata
+  https://tibiadata.bytewizards.de/
+  URLs, datas da API e SHA256 registrados em cada snapshot.
+
+Adaptações pelo projeto Autobot: reunião dos snapshots num catálogo gzip,
+indexação por nome, projeção parcial dos atributos para análise de equipamentos,
+extração de intervalos numéricos de restauração e estimativa de loot de referência.
+Não há cópia de artigos completos nem sprites de itens ou criaturas.
+
+MAPAS
+TibiaMaps / Mathias Bynens e contribuidores.
+https://github.com/tibiamaps/tibia-map-data
+https://tibiamaps.io/
+Dados e imagens de mapa: licença MIT incluída em LICENSE-TIBIAMAPS.txt.
+Nenhuma alteração nos PNGs distribuídos. Recortes só são gerados na consulta.
+Commit e SHA256 por arquivo constam em manifest.json.
+
+Tibia é uma marca da CipSoft GmbH. Os direitos sobre o jogo e suas imagens
+pertencem à CipSoft. Este projeto não é afiliado nem endossado pela CipSoft,
+pelo TibiaWiki, TibiaMaps ou pelos importadores intermediários.
+
+Cobertura e confiança
+O catálogo é uma fotografia comunitária de referência do Tibia oficial.
+Não representa todo o conhecimento do jogo nem comprova funcionamento em OTs.
+Nome cadastrado não significa atributos completos. Dado ausente continua ausente.
+Cotações observadas são locais, datadas e separadas por modo/servidor/mundo.

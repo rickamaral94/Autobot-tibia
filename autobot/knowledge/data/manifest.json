@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "captured_at": "2026-12-01T10:37:09.919352+00:00",
+  "catalogue_sha256": "93ccc422160c566fd65e769cce7018fdc43947320ca08b51a0a239ee81a1a02d",
+  "sources": {
+    "items": {
+      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/items.json",
+      "sha256": "7d4ccd6eb93a6a93867b3faa7236cd44b2533fa8d9f7849fb402bc0796b8f184",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    },
+    "creatures": {
+      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/creatures.json",
+      "sha256": "1724f2512f6410900584eb31239e225f7c0ea50a3219e6ab3a378597bd405183",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    },
+    "hunts": {
+      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/hunts.json",
+      "sha256": "cfb75af1ae0f00ca70d7aec7492264813f2a8f8d576f799564a4130bc7b7e4a0",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    },
+    "imbuements": {
+      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/imbuements.json",
+      "sha256": "503f30bb09c2543ea5da19cfe02662eeff55791209a0651856751cff4eb95a74",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    },
+    "proficiency": {
+      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/proficiency.json",
+      "sha256": "75fa122c865a8a493f085e2393ed75efed0066096a02b0620162888424b71708",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    },
+    "markers": {
+      "url": "https://raw.githubusercontent.com/tibiamaps/tibia-map-data/3cf5dff5791dee70fda70525b05cf928fe20bafd/data/markers.json",
+      "sha256": "127bb42a0b25dc50515ccd408eacd5be002480b0806cb8aec2ac087264aea59e",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    },
+    "bounds": {
+      "url": "https://raw.githubusercontent.com/tibiamaps/tibia-map-data/3cf5dff5791dee70fda70525b05cf928fe20bafd/data/bounds.json",
+      "sha256": "2217fc32695d1302b6864d078b86247a93aa0cf673a4d9f7740947221c6d4414",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    },
+    "names": {
+      "url": "https://tibiadata.bytewizards.de/api/v1/items/list",
+      "sha256": "d9fb6cd8502c4798b77e81793d5593574e4ccd65ef6939ee1abeefb3a87c8981",
+      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+    }
+  },
+  "map_commit": "3cf5dff5791dee70fda70525b05cf928fe20bafd",
+  "equipment_commit": "a29fd487263159ad300c6ea6c0ee892860935e94",
+  "map_files": {
+    "floor-00-map.png": "10934cd528444603cb53f836225056e479ebb2370df4698aec82248e9507c4e5",
+    "floor-01-map.png": "ac82131c73bd0c4a5a29dfc0bc5abc2e70a5b833e5e59fc7e0ce7b937be89bc1",
+    "floor-02-map.png": "d23b691d9036b0444ed8428232809beec17e652206d449221cf1ee9b4365bfa7",
+    "floor-03-map.png": "1e37452e83b0c116967dc4a9ca8786a2c0f681b2beb3b5000e42d9ffb29cdff7",
+    "floor-04-map.png": "96fbaff6b7863cd3b43296dfc66ca2c98d7c57580194dd9e7a04338c245f0e88",
+    "floor-05-map.png": "ca9855a7b55bb15ddf7c11bbe42a1914b629266ff72f033c0a237a11180ffedc",
+    "floor-06-map.png": "273b52f57f3ad706271d4276d5e85a4240a70c41cdae87d1d28d59fcc0e57f71",
+    "floor-07-map.png": "ed8ad7f9778d222ae2132b0b3db9772c6f4561c812f3cdb971419b20d08401de",
+    "floor-08-map.png": "602505c15fede59a7882568ecc311e579bfe4bf7821165524068ec03e554fc93",
+    "floor-09-map.png": "b6a77eab269d31c81cf21ca765aec092ada8499ea6fa9b4f083ebc13ce7d637d",
+    "floor-10-map.png": "b4b4a4ec5456b2f4ec489e7f323d568d821f3b517e8a45d462007ecc4c829660",
+    "floor-11-map.png": "c2bfa6b30f0446fff7c6b8f94e407a83983754614a547e14ceb82799bc8d0d3f",
+    "floor-12-map.png": "6e18ff8cac3ddb7066d2b295f271f0b9f70f6b377f11cdd84d31d7349ac5ce0c",
+    "floor-13-map.png": "2793a29f61f4555360beaa9fe2b7b91e75890756157f108171cd8c47aab7594f",
+    "floor-14-map.png": "a425ed14e2f926bdd636132537da2432f0aca022554557d2a7febfd77a8f7e5d",
+    "floor-15-map.png": "ea313cfff08d91836f50392cd22d8aa07147d7b9a622b013ba00ce4d1e68781d"
+  },
+  "counts": {
+    "item_index": 6526,
+    "equipment": 1658,
+    "creatures": 1784,
+    "hunts": 444,
+    "potions": 29,
+    "markers": 6468,
+    "floors": 16
+  }
+}

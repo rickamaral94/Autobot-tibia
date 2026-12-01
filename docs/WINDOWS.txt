@@ -37,3 +37,7 @@ abertura da API em simulacao e a janela do aplicativo no Windows.
 Isso nao comprova funcionamento autonomo ou ausencia de mortes no jogo real.
 
 Repositorio: https://github.com/rickamaral94/Autobot-tibia
+
+A aba Conhecimento inclui catálogo e mapas offline. Preços de market são locais
+e datados; dados de referência não habilitam ações automaticamente.
+Fontes e licenças ficam incluídas em autobot/knowledge/data no pacote.

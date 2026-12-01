@@ -237,6 +237,8 @@ class EquipmentManager:
         # Observation timestamps do not alter the result, but validity is checked separately.
         if key != self._key or not self.ctx.usable(self.ctx.snap.equipment) or not self.ctx.health.is_ok("inventory"):
             self.report = optimize_loadout(self.ctx, task)
+            from ..knowledge.advisor import preview_loadout
+            self.report["catalogue_analysis"] = preview_loadout(self.ctx, task)
             self._key = key if self.report.get("complete") else None
         return self.report
 

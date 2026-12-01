@@ -48,6 +48,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
     <button data-t="painel" class="on">Painel</button>
     <button data-t="perfil">Perfil e regras</button>
     <button data-t="equipment">Equipamentos</button>
+    <button data-t="knowledge">Conhecimento</button>
     <button data-t="skills">Treino de skills</button>
     <button data-t="rotas">Rotas</button>
     <button data-t="calib">Calibração</button>
@@ -102,6 +103,31 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
   <div class="grid" style="margin-top:12px">
     <div class="card"><h2>Alertas</h2><div class="scroll small" id="alertas"></div></div>
     <div class="card"><h2>Histórico de estados</h2><div class="scroll small"><table id="hist"></table></div></div>
+  </div>
+</section>
+
+<section id="t-knowledge" class="hide">
+  <div class="card"><h2>Conhecimento do Tibia</h2>
+    <p class="mut small">Base de referência offline. Confira a versão e as diferenças do seu servidor. Consultar não envia comandos nem altera as regras do personagem.</p>
+    <div id="knowledgeSummary" class="small"></div>
+    <div class="row"><select id="kKind"><option value="items">Itens</option><option value="equipment">Equipamentos</option><option value="potions">Poções e frascos</option><option value="creatures">Criaturas</option><option value="hunts">Locais de caça</option><option value="imbuements">Imbuements</option><option value="proficiency">Proficiency</option><option value="markers">Marcadores do mapa</option></select>
+    <input id="kText" placeholder="Nome, ex.: Dragon"><button class="btn pri" id="kSearch">Consultar</button><button class="btn" id="kNext">Próxima página</button></div>
+    <div id="kError"></div><p id="kCount" class="small mut"></p><div id="kResults"></div>
+  </div>
+  <div class="grid" style="margin-top:12px">
+    <div class="card"><h2>Mapa de referência</h2>
+      <div class="row"><label>X <input id="kX" type="number" value="32369"></label><label>Y <input id="kY" type="number" value="32241"></label><label>Andar <input id="kZ" type="number" min="0" max="15" value="7"></label><button class="btn" id="kMap">Ver região</button></div>
+      <p class="small mut">Mapa e marcadores não confirmam sua posição, acesso, proteção ou caminho livre. Rotas de execução continuam separadas.</p>
+      <img id="kMapImage" alt="Região selecionada do mapa do Tibia" style="max-width:100%;image-rendering:pixelated" class="hide"><div id="kNearby" class="small"></div>
+    </div>
+    <div class="card"><h2>Economia observada</h2>
+      <p class="small mut">Valores separados por modo, servidor e mundo. Compra = você compra; venda = você vende. Preço de NPC e market são registrados separadamente.</p>
+      <div class="row"><input id="qItem" placeholder="Health Potion"><button class="btn" id="qSearch">Consultar preços</button></div>
+      <p id="qScope" class="small mut"></p><div id="qResults"></div>
+      <h2>Registrar preço conferido</h2>
+      <div class="row"><select id="qVenue"><option value="market">Market</option><option value="npc">NPC</option></select><select id="qSide"><option value="buy">Compra</option><option value="sell">Venda</option></select><input id="qPlace" placeholder="NPC ou local"><input id="qPrice" type="number" min="0" placeholder="gp"><button class="btn" id="qSave">Registrar preço</button></div>
+      <p class="small mut">Ofertas visíveis de NPC com leitura confiável também são registradas automaticamente. Nenhuma cotação libera compras ou vendas automáticas.</p><div id="qError"></div>
+    </div>
   </div>
 </section>
 
@@ -273,8 +299,51 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("main>section").forEach(s => s.classList.add("hide"));
   tab = b.dataset.t; $("#t-" + tab).classList.remove("hide");
   if (tab === "perfil") loadProfile(); if (tab === "rotas") loadRoutes(); if (tab === "calib") loadCalib(); if (tab === "registro") loadLog();
+  if (tab === "knowledge") loadKnowledge();
   if (tab === "equipment") loadEquipment(); if (tab === "skills") loadTraining();
 });
+
+// ---------------- conhecimento offline e economia
+let kOffset=0,kNext=null,kBusy=false;
+async function loadKnowledge(){
+  try{const s=await api('/api/knowledge/summary');
+    $('#knowledgeSummary').textContent=`Base importada em ${s.captured_at}. Equipamentos: ${s.counts.equipment}; criaturas: ${s.counts.creatures}; locais de caça: ${s.counts.hunts}; mapas: ${s.counts.floors} andares; marcadores: ${s.counts.markers}. Índice: ${s.counts.item_index} nomes; atributos completos não estão disponíveis para todos. Fontes: TibiaWiki e contribuidores (CC BY-SA), importador de adamgalon; TibiaMaps (MIT).`;
+    await searchKnowledge(0);
+  }catch(e){msg($('#kError'),e.message);}
+}
+async function searchKnowledge(offset=0){
+  if(kBusy)return;kBusy=true;
+  try{const q=new URLSearchParams({kind:$('#kKind').value,text:$('#kText').value,offset,limit:20});
+    const d=await api('/api/knowledge?'+q);kOffset=offset;kNext=d.next_offset;
+    $('#kCount').textContent=`${d.total} resultados · página ${Math.floor(offset/20)+1}`;
+    $('#kNext').disabled=kNext==null;
+    $('#kResults').innerHTML=d.results.map(r=>`<details><summary>${esc(r.name)}${r.coverage==='name_only'?' — somente nome cadastrado':''}</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(r,null,2))}</pre></details>`).join('')||'<p>Nenhum registro.</p>';
+    $('#kError').textContent='';
+  }catch(e){msg($('#kError'),e.message);}finally{kBusy=false;}
+}
+$('#kSearch').onclick=()=>searchKnowledge(0);$('#kNext').onclick=()=>{if(kNext!=null)searchKnowledge(kNext);};
+$('#kText').onkeydown=e=>{if(e.key==='Enter')searchKnowledge(0);};
+$('#kMap').onclick=async()=>{
+  try{const q=new URLSearchParams({x:$('#kX').value,y:$('#kY').value,z:$('#kZ').value});
+    const blob=await api('/api/knowledge/map.png?'+q);const img=$('#kMapImage');
+    if(img.dataset.url)URL.revokeObjectURL(img.dataset.url);
+    img.dataset.url=URL.createObjectURL(blob);img.src=img.dataset.url;img.classList.remove('hide');
+    const d=await api('/api/knowledge/nearby?'+q);
+    $('#kNearby').textContent=d.results.map(r=>`${r.name}: ${r.x}, ${r.y}, ${r.z} (${r.distance} tiles)`).join(' · ')||'Nenhum marcador próximo.';
+  }catch(e){msg($('#kNearby'),e.message);}
+};
+async function queryPrices(){
+  try{const d=await api('/api/economy?'+new URLSearchParams({item:$('#qItem').value}));
+    $('#qScope').textContent=`${d.scope.mode} · ${d.scope.server} · mundo ${d.scope.world}`;
+    $('#qResults').innerHTML=d.quotes.length?'<table><tr><th>Local</th><th>Operação</th><th>gp</th><th>Idade</th></tr>'+d.quotes.map(q=>`<tr><td>${esc(q.venue)}: ${esc(q.place)}</td><td>${q.side==='buy'?'compra':'venda'}</td><td>${q.price}</td><td>${Math.round(q.age_s/60)} min ${q.stale?'(antigo)':''}</td></tr>`).join('')+'</table>':'Sem cotação observada para este item neste contexto.';
+    $('#qError').textContent='';
+  }catch(e){msg($('#qError'),e.message);}
+}
+$('#qSearch').onclick=queryPrices;
+$('#qSave').onclick=async()=>{
+  try{await api('/api/economy/quotes',{quotes:[{item:$('#qItem').value,venue:$('#qVenue').value,side:$('#qSide').value,price:Number($('#qPrice').value),place:$('#qPlace').value}]});await queryPrices();}
+  catch(e){msg($('#qError'),e.message);}
+};
 
 // ---------------- painel
 document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => api("/api/control", {action: b.dataset.a}).catch(e => alert(e.message)));
@@ -354,6 +423,8 @@ async function poll() {
     $("#equipmentReport").innerHTML = eq.current ? `<p>Objetivo: ${esc(eq.objective)} · busca ${eq.complete ? "concluída" : "incompleta"}</p><table><tr><th>Slot</th><th>Atual</th><th>Recomendado</th></tr>` +
       Object.keys(eq.current).map(slot => `<tr><td>${esc(slot)}</td><td>${esc(eq.current[slot] || "vazio")}</td><td>${esc((eq.recommended || {})[slot] || "vazio")}</td></tr>`).join("") + "</table>" +
       (eq.reasons || []).map(r => `<p>${esc(r)}</p>`).join("") : "<p>Avalie o set após carregar os dados do personagem.</p>";
+    const reference=eq.catalogue_analysis;
+    if(reference){$('#equipmentReport').innerHTML+=`<h3>Comparação com a base de referência</h3><p class="mut small">${esc(reference.limits)}</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(reference.recommended||{},null,2))}</pre><p class="small">Itens de referência: ${(reference.reference_items||[]).length}. Este resultado não executa trocas.</p>`;}
     const training=st.treinamento || {};
     $("#trainingStatus").textContent = training.skill ? `Skill: ${training.skill} · método: ${training.method} · ${training.elapsed_minutes} min · progresso: ${JSON.stringify(training.progress_pct)} · tarefas concluídas: ${(training.completed || []).length}` : "Nenhum treino de skills ativo.";
     $("#alertas").innerHTML = (st.alertas || []).slice().reverse().map(a => `<div><span class="tag ${a.level === "critico" ? "bad" : "warn"}">${a.level}</span> t=${a.t} ${esc(a.msg)}</div>`).join("") || "<span class='mut'>nenhum</span>";

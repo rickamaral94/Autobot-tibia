@@ -112,6 +112,14 @@ def cmd_replay(a):
     return 0
 
 
+def cmd_conhecimento(a):
+    from .knowledge import catalogue
+    c=catalogue()
+    result=c.summary() if a.resumo else c.search(a.categoria,a.busca,a.limite,a.offset)
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="autobot", description="Robô modular (simulador + cliente real)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -150,6 +158,13 @@ def main(argv=None):
     s.add_argument("--arquivo", required=True)
     s.add_argument("--perfil", default=str(DEFAULT_PROFILE))
     s.set_defaults(fn=cmd_replay)
+    s = sub.add_parser("conhecimento", help="consulta a base offline do Tibia")
+    s.add_argument("--resumo",action="store_true")
+    s.add_argument("--categoria",choices=["items","equipment","potions","creatures","hunts","imbuements","proficiency","markers"],default="items")
+    s.add_argument("--busca",default="")
+    s.add_argument("--limite",type=int,default=20)
+    s.add_argument("--offset",type=int,default=0)
+    s.set_defaults(fn=cmd_conhecimento)
     a = p.parse_args(argv)
     return a.fn(a) or 0
 
