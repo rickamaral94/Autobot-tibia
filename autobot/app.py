@@ -59,9 +59,14 @@ class BotApp:
 
     # ------------------------------------------------------------------
     def build(self) -> None:
+        with self.lock:
+            self._build()
+
+    def _build(self) -> None:
         if self.runtime:
             self.runtime.shutdown()
             self.ctrl.planner.flush()
+            self.ctrl.feedback.flush()
             self.ctrl.memory.finish({"reason": "reinicialização", "metrics": self.ctrl.metrics.per_hour()})
             self.ctrl.memory.close()
             self.ctrl.log.close()
@@ -73,7 +78,11 @@ class BotApp:
         scope = profile_scope(bundle, self.mode)
         memory_path = self.log_dir / "memory" / f"{scope}.sqlite3" if bundle.profile.autonomy.memory_enabled else None
         memory = SessionMemory(memory_path, scope, bundle.profile.autonomy.incidents_limit)
-        log = EventLog(self.log_dir / f"sessao_{bundle.profile.name.replace(' ', '_')}.jsonl")
+        cfg = bundle.profile.autonomy
+        log = EventLog(self.log_dir / "events" / scope / "session.jsonl",
+            db_path=self.log_dir / "events" / f"{scope}.sqlite3", scope=scope,
+            retention=cfg.log_retention_events, rotate_bytes=cfg.log_rotate_bytes, backups=cfg.log_backups,
+            session_id=memory.session)
         if self.mode == "sim":
             from .sim.harness import SimHarness
             self.harness = SimHarness(bundle=bundle, seed=self.seed, log=log, memory=memory)
@@ -188,11 +197,23 @@ class BotApp:
             "tempo": round(w.t, 1), "dinheiro": w.money, "deposito": w.depot,
         }
 
+    def log_query(self, **filters):
+        with self.lock:
+            return self.ctrl.log.query(**filters)
+
+    def learning_report(self):
+        with self.lock, self.runtime.lock:
+            report = self.ctrl.feedback.report()
+            report.update(mode=self.mode, profile=self.bundle.profile.name,
+                          planner=dict(self.ctrl.planner.decision), suggestions=self.ctrl.planner.suggestions())
+            return report
+
     def shutdown(self) -> None:
         if self.runtime:
             self.runtime.shutdown()
             if not self.ctrl.memory.closed:
                 self.ctrl.planner.flush()
+                self.ctrl.feedback.flush()
                 self.ctrl.memory.finish({"reason": "aplicação encerrada", "metrics": self.ctrl.metrics.per_hour()})
                 self.ctrl.memory.close()
                 self.ctrl.log.close()

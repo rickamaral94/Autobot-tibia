@@ -61,6 +61,8 @@ class PanelServer:
             def do_GET(self):
                 try:
                     panel.handle_get(self)
+                except ValueError as exc:
+                    self._send(400, {"erro": str(exc)})
                 except Exception as exc:
                     self._send(500, {"erro": str(exc)})
 
@@ -90,9 +92,23 @@ class PanelServer:
         elif url.path == "/api/status":
             h._send(200, app.status())
         elif url.path == "/api/log":
-            n = int(q.get("n", ["300"])[0])
+            n = max(1, min(1000, int(q.get("n", ["300"])[0])))
             cat = q.get("cat", [None])[0] or None
             h._send(200, app.ctrl.log.recent(n, cat))
+        elif url.path in ("/api/logs", "/api/logs/export"):
+            before = q.get("before", [None])[0]
+            filters = dict(limit=int(q.get("limit", ["200"])[0]),
+                before=int(before) if before is not None else None,
+                category=q.get("cat", [None])[0], level=q.get("level", [None])[0],
+                text=q.get("text", [None])[0], current_session=q.get("session", [""])[0] == "current")
+            page = app.log_query(**filters)
+            if url.path.endswith("/export"):
+                page.update(format="autobot.logs.v1", mode=app.mode, profile=app.bundle.profile.name)
+            h._send(200, page)
+        elif url.path in ("/api/learning", "/api/learning/export"):
+            report = app.learning_report()
+            report["format"] = "autobot.feedback.v1"
+            h._send(200, report)
         elif url.path == "/api/profile":
             p = app.profile_path
             data = app.bundle.profile.model_dump(mode="json")

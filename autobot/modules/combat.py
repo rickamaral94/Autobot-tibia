@@ -270,7 +270,9 @@ class Combat:
                                           f"manter distância {t.keep_distance} de {cur.name}"))
         # magias/runas
         # regras de área têm preferência quando suas condições (monstros, jogadores) são satisfeitas
-        for rule in sorted(ctx.profile.attacks, key=lambda r: 0 if r.kind == "area" else 1):
+        feedback = getattr(ctx, "feedback", None)
+        for rule in sorted(ctx.profile.attacks, key=lambda r:
+                (0 if r.kind == "area" else 1, -feedback.attack_bonus(r) if feedback else 0)):
             why = self._spell_ok(rule, risk, cur)
             if why is not None:
                 continue

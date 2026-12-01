@@ -432,6 +432,14 @@ class AutonomyCfg(_M):
     retreat_below_survival_seconds: float = Field(default=5, ge=0, le=30)
     emergency_mana_reserve: int = Field(default=0, ge=0)
     adaptive_targeting: bool = False  # bounded tie-breaking; does not change risk limits
+    adaptive_attacks: bool = True     # somente entre ataques configurados e elegíveis
+    message_history_limit: int = Field(default=10000, ge=300, le=100000)
+    log_retention_events: int = Field(default=100000, ge=1000, le=1000000)
+    log_rotate_bytes: int = Field(default=10000000, ge=65536, le=100000000)
+    log_backups: int = Field(default=3, ge=1, le=10)
+    feedback_interval_s: float = Field(default=60, ge=10, le=3600)
+    feedback_history_limit: int = Field(default=2000, ge=10, le=10000)
+    recent_consumption_window_s: float = Field(default=300, ge=60, le=3600)
     min_encounters: int = Field(default=5, ge=1)
     memory_enabled: bool = True
     incidents_limit: int = Field(default=100, ge=1, le=1000)

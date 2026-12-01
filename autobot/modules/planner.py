@@ -15,6 +15,9 @@ class Planner:
         self.history = memory.stats("supply")
         self.previous = None
         self.losses = deque()
+        self.recent_consumption = deque()
+        self._recent_seconds = 0.0
+        self._recent_counts = {}
         self.decision = {}
         self._persist_t = 0.0
         self._saved_seconds = 0.0
@@ -36,10 +39,17 @@ class Planner:
             self.losses.clear()
             return
         self.hunt_seconds += dt
+        consumed = {}
         if old.supplies.known:
             for item in ctx.profile.supplies:
                 delta = max(0, (old.supply(item) or 0) - (s.supply(item) or 0))
                 self.consumed[item] = self.consumed.get(item, 0) + delta
+                consumed[item] = delta
+        self.recent_consumption.append((now, dt, consumed))
+        self._recent_seconds += dt
+        for item, count in consumed.items():
+            self._recent_counts[item] = self._recent_counts.get(item, 0) + count
+        self._expire_recent()
         if old.hp.known and s.hp.known:
             self.losses.append((now, max(0, old.hp.value - s.hp.value), dt))
         while self.losses and now - self.losses[0][0] > self.cfg.risk_window_seconds:
@@ -60,13 +70,25 @@ class Planner:
 
     def rates(self):
         rates = {}
+        self._expire_recent()
+        recent_seconds = self._recent_seconds
         for item in self.ctx.profile.supplies:
             h = self.history.get(item, {})
             seconds = h.get("seconds", 0) + self.hunt_seconds
             amount = h.get("amount", 0) + self.consumed.get(item, 0)
-            if seconds >= self.cfg.learning_min_seconds and amount > 0:
-                rates[item] = amount / seconds * self.cfg.consumption_margin
+            rate = amount / seconds if seconds >= self.cfg.learning_min_seconds and seconds > 0 else 0
+            if recent_seconds >= self.cfg.learning_min_seconds:
+                rate = max(rate, self._recent_counts.get(item, 0) / recent_seconds)
+            if rate > 0:
+                rates[item] = rate * self.cfg.consumption_margin
         return rates
+
+    def _expire_recent(self):
+        while self.recent_consumption and self.ctx.now() - self.recent_consumption[0][0] > self.cfg.recent_consumption_window_s:
+            _t, seconds, counts = self.recent_consumption.popleft()
+            self._recent_seconds -= seconds
+            for item, count in counts.items():
+                self._recent_counts[item] -= count
 
     def return_seconds(self):
         route = self.ctx.bundle.routes["to_town"].name
@@ -95,6 +117,7 @@ class Planner:
                          "observed_loss_per_second": round(damage_rate, 2),
                          "survival_estimate_seconds": round(survival, 1) if survival is not None else None,
                          "retreat": retreat, "return_reason": reason,
+                         "consumption_window_seconds": self.cfg.recent_consumption_window_s,
                          "learning_seconds": round(self.hunt_seconds, 1)}
         return self.decision
 

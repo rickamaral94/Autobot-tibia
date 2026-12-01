@@ -63,6 +63,32 @@ def test_panel_validates_profile_and_blocks_save_while_running(panel):
     assert code == 400 and "pause" in res["erro"]
 
 
+def test_log_search_pagination_export_learning_and_restart(panel):
+    app, srv, base = panel
+    with app.runtime.lock:
+        for i in range(1205):
+            app.ctrl.log.emit(i, "mensagem", f"busca {i}", extra="<img src=x onerror=alert(1)>")
+    code, page = call(base + "/api/logs?limit=500&cat=mensagem&text=busca")
+    assert code == 200 and len(page["events"]) == 500 and page["persistent"]
+    code, older = call(base + f"/api/logs?limit=500&cat=mensagem&before={page['next_before']}")
+    assert code == 200 and not {r["id"] for r in page["events"]} & {r["id"] for r in older["events"]}
+    code, exported = call(base + "/api/logs/export?limit=99999&cat=mensagem")
+    assert code == 200 and len(exported["events"]) == 1000
+    assert exported["format"] == "autobot.logs.v1" and exported["next_before"]
+    code, learning = call(base + "/api/learning/export")
+    assert code == 200 and learning["format"] == "autobot.feedback.v1"
+    assert learning["adaptive_attacks"] and learning["message_history_limit"] == 10000
+    assert learning["session"] == page["session"]
+    assert call(base + "/api/logs?limit=invalid")[0] == 400
+    assert call(base + "/api/logs?before=invalid")[0] == 400
+    code, _ = call(base + "/api/control", {"action": "reset"}, token=srv.token)
+    assert code == 200
+    _, restored = call(base + "/api/logs?cat=mensagem&text=busca")
+    assert restored["stored"] >= 1205 and restored["events"]
+    _, current = call(base + "/api/logs?cat=mensagem&session=current")
+    assert current["events"] == []
+
+
 def test_panel_only_binds_localhost():
     with pytest.raises(ValueError):
         PanelServer(object(), host="0.0.0.0", port=0)

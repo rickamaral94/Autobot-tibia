@@ -9,6 +9,10 @@ Veja [TESTE-OFICIAL-LINUX.md](TESTE-OFICIAL-LINUX.md).
 A revisão **0.3.3** acrescenta correções para sessões prolongadas e proteção por queda
 observada de XP/nível. Resultados e lacunas: [AUTONOMIA-RODADA-2.md](AUTONOMIA-RODADA-2.md).
 
+A **0.3.4** amplia o histórico e adiciona logs persistentes, busca/exportação e
+retroalimentação numérica limitada. Veja [LOGS-APRENDIZADO.md](LOGS-APRENDIZADO.md).
+Essas funções não substituem a validação da percepção e das ações no cliente real.
+
 ## Etapas
 
 | Etapa | Situação |

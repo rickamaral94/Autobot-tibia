@@ -5,4 +5,5 @@ logs/
 *.jsonl
 .venv/
 *.egg-info/
+ui-artifacts/
 calibration/
