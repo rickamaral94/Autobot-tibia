@@ -31,7 +31,7 @@ class CalibrationCapture:
                 raise RuntimeBusy('já existe uma captura em andamento; aguarde ou cancele')
             self._id = secrets.token_urlsafe(16)
             self._state, self._error, self._metadata = 'waiting', None, {}
-            self._deadline = time.monotonic() + self.delay_s
+            self._deadline = time.perf_counter() + self.delay_s
             self._cancel = threading.Event()
             self._thread = threading.Thread(target=self._run, args=(self._id, self._cancel),
                                             name='autobot-calibration-capture', daemon=True)
@@ -39,8 +39,13 @@ class CalibrationCapture:
             return self.status()
 
     def _run(self, capture_id, cancel):
-        if cancel.wait(max(0, self._deadline-time.monotonic())):
-            return
+        # Reconfere o prazo: um timeout da plataforma não deve antecipar a captura.
+        while True:
+            remaining = self._deadline-time.perf_counter()
+            if remaining <= 0:
+                break
+            if cancel.wait(remaining):
+                return
         with self.lock:
             if cancel.is_set() or capture_id != self._id or self._closed:
                 return
@@ -63,7 +68,7 @@ class CalibrationCapture:
             if capture_id is not None and capture_id != self._id:
                 raise ValueError('captura substituída ou inexistente')
             return {'id':self._id, 'state':self._state, 'delay_s':self.delay_s,
-                    'remaining_s':max(0,math.ceil(self._deadline-time.monotonic())) if self._state=='waiting' else 0,
+                    'remaining_s':min(math.ceil(self.delay_s),max(0,math.ceil(self._deadline-time.perf_counter()))) if self._state=='waiting' else 0,
                     'error':self._error, **self._metadata}
 
     def cancel(self, capture_id=None):

@@ -31,7 +31,7 @@ def main():
         app = BotApp(DEFAULT_PROFILE, mode="sim", log_dir=tmp, sim_speed=100)
         capture_done=threading.Event();capture_times=[]
         def capture_fixture():
-            capture_times.append(time.monotonic())
+            capture_times.append(time.perf_counter())
             image=io.BytesIO();Image.new('RGB',(160,100),'green').save(image,format='PNG')
             capture_done.set()
             return {"png":image.getvalue(),"window_title":"Tibia - Personagem teste",
@@ -95,7 +95,7 @@ def main():
                 page.locator('#cCancel').click()
                 page.wait_for_function("document.querySelector('#cmsg').textContent.includes('cancelada')")
                 assert not capture_times
-                queued=time.monotonic()
+                queued=time.perf_counter()
                 page.locator('#cCap').click()
                 page.wait_for_function("document.querySelector('#cmsg').textContent.includes('Alt+Tab')")
                 other=browser.new_page();other.goto('about:blank');other.bring_to_front()

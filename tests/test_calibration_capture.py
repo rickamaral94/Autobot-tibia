@@ -36,8 +36,8 @@ def test_default_capture_delay_is_five_and_cancellation_preserves_image():
 def test_capture_waits_before_provider_and_publishes_once():
     called=threading.Event();times=[]
     def capture():
-        times.append(time.monotonic());called.set();return {'png':png(),'window_title':'Tibia - Test'}
-    c=CalibrationCapture(capture,delay_s=.02);started=time.monotonic()
+        times.append(time.perf_counter());called.set();return {'png':png(),'window_title':'Tibia - Test'}
+    c=CalibrationCapture(capture,delay_s=.02);started=time.perf_counter()
     try:
         state=c.start();assert called.wait(2);c._thread.join(1)
         assert times[0]-started>=.02 and len(times)==1
