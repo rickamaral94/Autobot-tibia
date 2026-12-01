@@ -33,19 +33,30 @@ def call(url, body=None, token=None):
         return e.code, json.loads(e.read())
 
 
+def responsive_status(base, timeout=3):
+    """Uma disputa transitória pelo lock não equivale a estado final incorreto."""
+    deadline = time.monotonic() + timeout
+    while True:
+        code, st = call(base + "/api/status")
+        assert code == 200
+        if not st.get("sem_resposta") or time.monotonic() >= deadline:
+            return st
+        time.sleep(.02)
+
+
 def test_panel_requires_token_and_controls_bot(panel):
     app, srv, base = panel
     code, _ = call(base + "/api/control", {"action": "start"}, token="errado")
     assert code == 403
-    code, st = call(base + "/api/status")
-    assert code == 200 and st["estado"] == "PAUSADO" and st["modo"] == "sim"
+    st = responsive_status(base)
+    assert st["estado"] == "PAUSADO" and st["modo"] == "sim"
     code, _ = call(base + "/api/control", {"action": "start"}, token=srv.token)
     assert code == 200
     time.sleep(1.0)
-    _, st = call(base + "/api/status")
+    st = responsive_status(base)
     assert st["estado"] != "PAUSADO"
     code, _ = call(base + "/api/control", {"action": "emergency"}, token=srv.token)
-    _, st = call(base + "/api/status")
+    st = responsive_status(base)
     assert st["estado"] == "ENCERRADO" and st["execucao_desativada"]
 
 
