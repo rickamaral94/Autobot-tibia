@@ -33,6 +33,8 @@ class Blackboard:
 
 class Ctx:
     def __init__(self, bundle: Bundle, clock: Clock, log: EventLog, arbiter: Arbiter):
+        from ..knowledge import catalogue
+        self.knowledge = catalogue()
         self.bundle = bundle
         self.profile = bundle.profile
         self.server = bundle.server

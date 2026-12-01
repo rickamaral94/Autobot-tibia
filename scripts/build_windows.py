@@ -22,6 +22,7 @@ def main():
         "--specpath", str(ROOT / "build"),
         "--add-data", f"{ROOT / 'profiles'};profiles",
         "--add-data", f"{ROOT / 'autobot' / 'ui' / 'static'};autobot/ui/static",
+        "--add-data", f"{ROOT / 'autobot' / 'knowledge' / 'data'};autobot/knowledge/data",
         "--hidden-import", "pynput.keyboard._win32", "--hidden-import", "pynput.mouse._win32",
         "--hidden-import", "mss.windows", "--collect-submodules", "pydantic",
     ])

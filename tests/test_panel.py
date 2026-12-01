@@ -149,3 +149,23 @@ def test_panel_official_reference_is_default_for_new_calibration(panel):
     assert calibration['data'] is None
     assert calibration['default_data']==reference['calibration']
     assert reference['calibration']['input']['use_at_modifier']=='ctrl'
+
+
+def test_knowledge_and_economy_api_preserve_execution_boundaries(panel):
+    app,srv,base=panel
+    code,data=call(base+'/api/knowledge/summary')
+    assert code==200 and data['counts']['equipment']==1658
+    code,data=call(base+'/api/knowledge?kind=creatures&text=Dragon&limit=1')
+    assert code==200 and data['results'][0]['name']=='Dragon'
+    assert data['results'][0]['advisory_only']
+    assert call(base+'/api/knowledge?limit=101')[0]==400
+    with urllib.request.urlopen(base+'/api/knowledge/map.png?x=32369&y=32241&z=7') as r:
+        assert r.headers['Content-Type']=='image/png' and r.read().startswith(b'\x89PNG')
+    body={'quotes':[dict(item='Sword',price=50,venue='npc',side='sell',place='NPC') ]}
+    assert call(base+'/api/economy/quotes',body)[0]==403
+    assert call(base+'/api/economy/quotes',body,token=srv.token)[0]==200
+    code,result=call(base+'/api/economy?item=Sword')
+    assert code==200 and result['quotes'][0]['price']==50
+    assert result['quotes'][0]['source']=='manual'
+    assert app.ctrl.arbiter.sent_count==0 and 'Sword' not in app.bundle.server.items
+    assert call(base+'/api/economy/quotes',{'quotes':[42]},token=srv.token)[0]==400

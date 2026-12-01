@@ -56,6 +56,7 @@ class BotApp:
         self.harness = None
         self.runtime: Optional[BotRuntime] = None
         self._last_status = None
+        self.economy = None
         self.build()
 
     # ------------------------------------------------------------------
@@ -71,6 +72,8 @@ class BotApp:
             self.ctrl.memory.finish({"reason": "reinicialização", "metrics": self.ctrl.metrics.per_hour()})
             self.ctrl.memory.close()
             self.ctrl.log.close()
+            if self.economy:
+                self.economy.close()
         if self.hotkey is not None:
             self.hotkey.stop()
             self.hotkey = None
@@ -108,6 +111,15 @@ class BotApp:
             self.frame_recorder = FrameRecorder(self.log_dir / "recordings" / memory.session,
                                                 bundle.profile.autonomy.max_recorded_frames)
             self.runtime.after_tick = lambda: self.frame_recorder.record(self.ctrl)
+        from .knowledge.economy import QuoteBook
+        self.economy = QuoteBook(self.log_dir / "economy.sqlite3",
+            (self.mode, bundle.server.name, bundle.server.client.server_name or "(não informado)"))
+        record_frame = self.runtime.after_tick
+        def after():
+            if record_frame:
+                record_frame()
+            self.economy.observe(self.ctrl.ctx)
+        self.runtime.after_tick = after
         self.runtime.start()
         self._last_status = None
 
@@ -250,6 +262,27 @@ class BotApp:
                       planner=dict(self.ctrl.planner.decision), suggestions=self.ctrl.planner.suggestions())
         return report
 
+    def knowledge_query(self, kind="items", text="", limit=30, offset=0):
+        return self.ctrl.ctx.knowledge.search(kind, text, limit, offset)
+
+    def economy_query(self, item, max_age=3600):
+        if not self.lock.acquire(timeout=.1):
+            raise RuntimeBusy("painel em reinicialização")
+        try:
+            return self.economy.query(item, max_age=max_age)
+        finally:
+            self.lock.release()
+
+    def record_quotes(self, rows):
+        if not isinstance(rows,list) or not all(isinstance(row,dict) for row in rows):
+            raise ValueError("cotações devem ser uma lista")
+        if not self.lock.acquire(timeout=.1):
+            raise RuntimeBusy("painel em reinicialização")
+        try:
+            return self.economy.record_many([dict(row,source="manual") for row in rows])
+        finally:
+            self.lock.release()
+
     def shutdown(self) -> None:
         if self.runtime:
             self.runtime.shutdown()
@@ -259,6 +292,9 @@ class BotApp:
                 self.ctrl.memory.finish({"reason": "aplicação encerrada", "metrics": self.ctrl.metrics.per_hour()})
                 self.ctrl.memory.close()
                 self.ctrl.log.close()
+                if self.economy:
+                    self.economy.close()
+                    self.economy = None
         if self.hotkey is not None:
             try:
                 self.hotkey.stop()

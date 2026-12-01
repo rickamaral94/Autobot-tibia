@@ -114,6 +114,19 @@ class PanelServer:
             report = app.learning_report()
             report["format"] = "autobot.feedback.v1"
             h._send(200, report)
+        elif url.path == "/api/knowledge/summary":
+            h._send(200, app.ctrl.ctx.knowledge.summary())
+        elif url.path == "/api/knowledge":
+            h._send(200, app.knowledge_query(q.get("kind",["items"])[0],q.get("text",[""])[0],
+                int(q.get("limit",["30"])[0]),int(q.get("offset",["0"])[0])))
+        elif url.path == "/api/knowledge/nearby":
+            h._send(200, app.ctrl.ctx.knowledge.nearby(int(q.get("x",["0"])[0]),int(q.get("y",["0"])[0]),
+                int(q.get("z",["7"])[0]),int(q.get("radius",["100"])[0])))
+        elif url.path == "/api/knowledge/map.png":
+            h._send(200, app.ctrl.ctx.knowledge.map_png(int(q.get("x",["0"])[0]),int(q.get("y",["0"])[0]),
+                int(q.get("z",["7"])[0]),int(q.get("size",["256"])[0])), "image/png")
+        elif url.path == "/api/economy":
+            h._send(200, app.economy_query(q.get("item",[""])[0],int(q.get("max_age",["3600"])[0])))
         elif url.path == "/api/profile":
             p = app.profile_path
             data = app.bundle.profile.model_dump(mode="json")
@@ -156,6 +169,8 @@ class PanelServer:
         path = urlparse(h.path).path
         if path == "/api/control":
             h._send(200, {"estado": app.control(body.get("action", ""))})
+        elif path == "/api/economy/quotes":
+            h._send(200, {"recorded":app.record_quotes(body.get("quotes",[]))})
         elif path == "/api/profile/validate":
             res = self._validate_profile(body)
             res.pop("_text")

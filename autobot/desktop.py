@@ -120,6 +120,9 @@ def self_test(directory: Path) -> dict:
         assert "Logs e aprendizado" in get("").decode("utf-8")
         assert json.loads(get("api/profile"))["data"]["name"]
         assert json.loads(get("api/learning"))["format"] == "autobot.feedback.v1"
+        assert json.loads(get("api/knowledge/summary"))["counts"]["equipment"] >= 1600
+        assert json.loads(get("api/knowledge?kind=creatures&text=Dragon"))["results"]
+        assert get("api/knowledge/map.png?x=32369&y=32241&z=7").startswith(b"\x89PNG")
         service.app.ctrl.log.emit(0, "config", "Autoteste do executável concluído")
         assert json.loads(get("api/logs"))["persistent"]
         assert service.app.ctrl.arbiter.sent_count == 0
