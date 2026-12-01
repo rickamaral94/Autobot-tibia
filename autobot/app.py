@@ -45,6 +45,7 @@ class BotApp:
                  seed: int = 1):
         self.profile_path = Path(profile_path).resolve()
         self.mode = mode
+        self.visual_agent = None
         self.calibration_path = calibration_path
         self.state_file = state_file
         self.sim_speed = sim_speed
@@ -65,6 +66,7 @@ class BotApp:
             self._build()
 
     def _build(self) -> None:
+        self._stop_visual()
         if self.runtime:
             self.runtime.shutdown()
             self.ctrl.planner.flush()
@@ -152,7 +154,7 @@ class BotApp:
         # modo real SEMPRE inicia em observação; o usuário desliga conscientemente no painel
         ctrl = Controller(bundle, perception, backend, clock, log, observe=True, memory=memory)
         self.hotkey = install_emergency_hotkey(bundle.profile.safety.emergency_hotkey,
-                                               lambda: ctrl.emergency_stop("tecla global de emergência"))
+                                               lambda: (self._stop_visual(), ctrl.emergency_stop("tecla global de emergência")))
         if self.hotkey is None:
             log.alert(clock.now(), "Tecla global de emergência indisponível (pynput/sessão gráfica); "
                       "use o botão do painel", level="aviso")
@@ -167,7 +169,26 @@ class BotApp:
         return wrapped
 
     # ------------------------------------------------------------------
+    def _stop_visual(self):
+        if self.visual_agent is not None:
+            self.visual_agent.stop()
+
     def control(self, action: str) -> str:
+        # Emergência cancela também inferências pendentes, sem esperar o lock do laço.
+        if action == 'emergency':
+            self._stop_visual()
+            self.ctrl.emergency_stop('botão de emergência do painel')
+            return self.ctrl.state.value
+        if not self.lock.acquire(timeout=.25):
+            raise RuntimeBusy('painel em reinicialização; tente novamente')
+        try:
+            if action in ('start','resume','pause','stop','observe_on','reset','training_start'):
+                self._stop_visual()
+            return self._control(action)
+        finally:
+            self.lock.release()
+
+    def _control(self, action: str) -> str:
         c = self.ctrl
         rt = self.runtime
         if action == "start":
@@ -223,6 +244,7 @@ class BotApp:
 
     def _status_locked(self):
         st = self.ctrl.status()
+        st["visual"] = self.visual_agent.status() if self.visual_agent else {"active":False,"state":"idle"}
         st["modo"] = self.mode
         st["inicio_delay_s"] = self.bundle.profile.safety.startup_delay_s
         st["perfil"] = str(self.profile_path)
@@ -298,6 +320,7 @@ class BotApp:
             self.lock.release()
 
     def shutdown(self) -> None:
+        self._stop_visual()
         if self.runtime:
             self.runtime.shutdown()
             if not self.ctrl.memory.closed:

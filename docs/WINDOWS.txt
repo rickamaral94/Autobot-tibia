@@ -72,3 +72,25 @@ mana. Custos/reservas absolutos continuam exigindo leitura absoluta. O perfil de
 fabrica permanece em manutencao e sem atalhos de acoes: se faltar uma rotina ou
 rota, o painel informa a pendencia em vez de dizer que esta jogando. Barras
 reconhecidas nao fornecem automaticamente hotkeys, rotas, inventario e comercio.
+
+IA VISUAL LOCAL — PRIMEIRO TESTE (0.3.11)
+1. Instale e abra Ollama: https://ollama.com/download/windows
+2. Abra Autobot > Cliente real. Em IA visual local, use Verificar IA local.
+3. Use Baixar modelo local uma vez. O padrao qwen3-vl:2b-instruct ocupa cerca de
+   1,9 GB no download; memoria e velocidade dependem do hardware.
+4. Com o personagem conectado, clique Testar IA visual (8s) e use Alt+Tab.
+5. Aguarde: o modelo observa a janela e escolhe um pequeno deslocamento. Cada
+   clique e seguido de comparacao visual. O limite e de tres cliques por teste.
+6. Volte ao painel, use Baixar relatorio visual e envie o ZIP ao assistente.
+
+O modo visual e separado do controlador por perfil. Ele pausa o controlador
+anterior e dispensa rotas/calibracao manual para este teste de clique. O objetivo
+atual e validar navegacao curta, sem combate, comercio, chat ou uso de itens.
+Pausar, Parar, observacao e EMERGENCIA cancelam inferencias pendentes. Nao ha
+retomada de cliques atrasados depois do cancelamento.
+
+Ollama processa as imagens em 127.0.0.1:11434; modelos cloud sao recusados. O
+relatorio fica local e contem ate tres capturas da janela do jogo. Voce decide
+se envia o arquivo. Isso nao da acesso remoto ao seu computador ao assistente.
+Este e um prototipo de agente visual; a confirmacao do modelo pode errar e
+precisa ser revisada nas imagens. Ainda nao e uma rotina de caca autonoma.

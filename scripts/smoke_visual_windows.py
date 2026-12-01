@@ -1,0 +1,54 @@
+"""Ensaio nativo em janela sintética; não abre o Tibia nem usa modelo de IA."""
+import ctypes
+from ctypes import wintypes
+import json
+from pathlib import Path
+import sys
+import threading
+import time
+import tkinter as tk
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from autobot.core.commands import InputCancelled, InputFocusLost
+from autobot.visual.desktop import WindowDesktop
+
+
+def main():
+    if sys.platform!='win32':raise SystemExit('este ensaio exige Windows')
+    root=tk.Tk();root.title('Tibia - Autobot Visual Selftest');root.geometry('800x600+100+100')
+    canvas=tk.Canvas(root,bg='#607080',highlightthickness=0);canvas.pack(fill='both',expand=True)
+    target=canvas.create_rectangle(300,200,500,400,fill='#009050')
+    clicks=[]
+    def clicked(e):
+        clicks.append((e.x,e.y));canvas.itemconfigure(target,fill='#b02020')
+    canvas.bind('<Button-1>',clicked)
+    try:
+        root.update();root.lift();root.focus_force();root.update()
+        u=ctypes.WinDLL('user32',use_last_error=True)
+        u.FindWindowW.argtypes=[wintypes.LPCWSTR,wintypes.LPCWSTR];u.FindWindowW.restype=wintypes.HWND
+        u.SetForegroundWindow.argtypes=[wintypes.HWND];u.SetForegroundWindow.restype=wintypes.BOOL
+        hwnd=u.FindWindowW(None,'Tibia - Autobot Visual Selftest');assert hwnd
+        u.SetForegroundWindow(hwnd)
+        d=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True)
+        frame=d.capture()
+        cancel=threading.Event();cancel.set()
+        try:d.click(frame,400,300,cancel)
+        except InputCancelled:pass
+        else:raise AssertionError('cancelamento não bloqueou a entrada')
+        assert not clicks
+        d.click(frame,frame.window['w']//2,frame.window['h']//2,threading.Event())
+        deadline=time.monotonic()+3
+        while not clicks and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        assert len(clicks)==1 and abs(clicks[0][0]-400)<=2 and abs(clicks[0][1]-300)<=2,clicks
+        root.geometry('820x600+100+100');root.update()
+        try:d.click(frame,400,300,threading.Event())
+        except InputFocusLost:pass
+        else:raise AssertionError('janela redimensionada aceitou clique antigo')
+        print(json.dumps({'native_client_capture':True,'actual_click_received':True,
+            'clicks':clicks,'cancel_blocks_input':True,'resize_blocks_stale_click':True,
+            'scope':'synthetic Windows window, not Tibia gameplay'}))
+    finally:root.destroy()
+
+
+if __name__=='__main__':main()

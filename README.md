@@ -1,6 +1,6 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.10 inclui um executável portátil `Autobot.exe`,
+**Windows sem Python/CMD:** a versão 0.3.11 inclui um executável portátil `Autobot.exe`,
 com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
@@ -62,6 +62,14 @@ calibração e leituras estáveis, e só então habilita a execução. Não há 
 por falta de percepção durante a preparação. Regras percentuais usam as barras mesmo
 quando os máximos não puderam ser lidos. Ações, rotas e outros dados ausentes aparecem
 como pendências específicas. Veja [INICIO-0310.md](docs/INICIO-0310.md).
+
+**Versão 0.3.11 — teste de IA visual local:** modo separado para observar a janela
+do Tibia, solicitar uma decisão por imagem ao Ollama, clicar e comparar antes/depois.
+O primeiro roteiro é um teste de navegação com até três cliques, sem depender das
+rotas vazias do perfil de fábrica. Inclui download do modelo local pelo painel e
+relatório ZIP com decisões e imagens. Requer Ollama no Windows; não comprova caça
+completa nem desempenho adequado do modelo no computador do usuário.
+Veja [IA-VISUAL-0311.md](docs/IA-VISUAL-0311.md).
 
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.

@@ -10,6 +10,8 @@ import tempfile
 import threading
 import time
 import io
+import zipfile
+import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -18,6 +20,9 @@ from autobot.app import BotApp
 from autobot.sim.harness import DEFAULT_PROFILE
 from autobot.ui.server import PanelServer
 from playwright.sync_api import sync_playwright
+from autobot.visual.desktop import Frame
+from autobot.visual.ollama import Decision, Verification, DEFAULT_MODEL
+from autobot.visual.service import VisualService
 
 
 def main():
@@ -36,7 +41,23 @@ def main():
             capture_done.set()
             return {"png":image.getvalue(),"window_title":"Tibia - Personagem teste",
                     "focus_matches":False,"exact_title_regex":"^Tibia - Personagem teste$"}
-        srv = PanelServer(app, port=0, capture_provider=capture_fixture)
+        visual_done=threading.Event()
+        class FixtureDesktop:
+            def capture(self):
+                return Frame(np.full((600,800,3),90,np.uint8),
+                    {'handle':1,'title':'Tibia - Fixture','x':0,'y':0,'w':800,'h':600},time.monotonic())
+            def click(self,frame,x,y,cancel):
+                assert not cancel.is_set()
+        class FixtureModel:
+            model=DEFAULT_MODEL
+            def __init__(self,*args):pass
+            def check(self):return {'available':True,'model_ready':True,'model':self.model}
+            def decide(self,*args):return Decision(scene='playing',action='click',target='terrain',x=500,y=500,confidence=.95,reason='Clique sintético de teste da interface.')
+            def verify(self,*args):
+                visual_done.set()
+                return Verification(effect='character_moved',confidence=.95,reason='Resultado sintético do teste de interface.')
+        visual=VisualService(FixtureDesktop,output/'visual-reports',lambda:{'fixture':True},FixtureModel,delay_s=1,settle_s=0)
+        srv = PanelServer(app, port=0, capture_provider=capture_fixture,visual_service=visual)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             with app.runtime.lock:
@@ -143,10 +164,27 @@ def main():
                 page.get_by_role('button',name='Pausar',exact=True).click()
                 page.wait_for_function("document.querySelector('#startSequence').classList.contains('hide')")
                 assert app.ctrl.startup is None and not page.locator('#bStart').is_disabled()
+                page.locator('#vCheck').click()
+                page.wait_for_function("document.querySelector('#vStatus').textContent.includes('IA local pronta')")
+                page.locator('#vStart').click()
+                page.wait_for_function("document.querySelector('#vStatus').textContent.includes('Alt+Tab')")
+                other=browser.new_page();other.goto('about:blank');other.bring_to_front()
+                assert visual_done.wait(5),'o teste visual dependeu do navegador em primeiro plano'
+                visual._thread.join(3)
+                page.bring_to_front();other.close()
+                page.wait_for_function("!document.querySelector('#vDownload').classList.contains('hide')")
+                with page.expect_download() as download:
+                    page.locator('#vDownload').click()
+                visual_report=output/'Autobot-relatorio-visual.zip'
+                download.value.save_as(visual_report)
+                with zipfile.ZipFile(visual_report) as z:
+                    r=json.loads(z.read('report.json'))
+                    assert r['format']=='autobot.visual.v1' and r['clicks_sent']==1
+                page.screenshot(path=str(output/'visual-local.png'),full_page=True)
                 assert not errors, errors
                 print(json.dumps({"ui": "passed", "page_rows": 500, "pagination": True,
                     "export": True, "html_escaped": True, "mobile_no_horizontal_overflow": True,
-                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "start_countdown_cancel":True, "js_errors": errors}))
+                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "start_countdown_cancel":True, "visual_report_download":True, "js_errors": errors}))
                 browser.close()
         finally:
             srv.shutdown()
