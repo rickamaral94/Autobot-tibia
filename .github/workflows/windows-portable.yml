@@ -1,0 +1,72 @@
+name: Windows portable
+on:
+  push:
+    paths:
+      - 'autobot/**'
+      - 'profiles/**'
+      - 'scripts/*windows*.py'
+      - 'pyproject.toml'
+      - 'docs/WINDOWS.txt'
+      - '.github/workflows/windows-portable.yml'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-portable-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev,real,build]"
+      - name: Test source
+        run: python -m pytest -q
+      - name: Build self-contained Windows executable
+        run: python scripts/build_windows.py
+      - name: Verify frozen runtime, data persistence and GUI
+        run: python scripts/smoke_windows.py dist/Autobot.exe --data-dir "${{ runner.temp }}\Autobot teste ação"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Autobot-Windows-x64
+          path: |
+            dist/Autobot.exe
+            dist/LEIA-ME.txt
+            dist/SHA256SUMS.txt
+            dist/build-info.json
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Autobot-Windows-x64
+          path: windows-package
+      - name: Publish Windows prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          if gh release view "windows-v${version}" >/dev/null 2>&1; then
+            echo "Esta versão já foi publicada; os arquivos existentes serão preservados."
+            exit 0
+          fi
+          gh release create "windows-v${version}" --target "$GITHUB_SHA" --prerelease --title "Autobot ${version} — Windows x64 (teste)" --notes-file docs/WINDOWS.txt windows-package/Autobot.exe windows-package/LEIA-ME.txt windows-package/SHA256SUMS.txt windows-package/build-info.json

@@ -1,5 +1,10 @@
 # Autobot
 
+**Windows sem Python/CMD:** a versão 0.3.5 inclui um executável portátil `Autobot.exe`,
+com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
+O workflow Windows compila e testa o pacote antes de publicar a pré-release.
+Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
+
 Robô modular que controla um personagem no ciclo **preparar → ir à caça → caçar → coletar →
 vender → depositar → reabastecer → recuperar/treinar → descansar/encerrar**, com percepção,
 decisão e execução separadas, simulador para testes sem conta, e painel local em português.

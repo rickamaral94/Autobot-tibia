@@ -7,3 +7,6 @@ logs/
 *.egg-info/
 ui-artifacts/
 calibration/
+build/
+dist/
+*.spec

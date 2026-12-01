@@ -1,0 +1,37 @@
+AUTOBOT PARA WINDOWS - 0.3.5 (PRE-RELEASE)
+
+COMO ABRIR
+1. Baixe Autobot.exe da pre-release oficial do repositorio.
+2. De dois cliques em Autobot.exe. Nao precisa instalar Python ou usar o CMD.
+3. Escolha Simulador para conhecer o painel, ou Cliente real para configurar o seu cliente.
+4. Clique em Abrir painel. O painel abre no navegador padrao.
+
+O modo real comeca em observacao, sem enviar acoes ao jogo. Calibre a tela e configure
+o perfil no painel antes de executar. O pacote nao inclui o cliente do jogo nem faz login.
+
+PARA ENCERRAR
+Use Encerrar painel ou feche a janela Autobot. Fechar apenas o navegador nao encerra
+o aplicativo. No painel, o botao EMERGENCIA desativa imediatamente novas entradas.
+
+SEUS DADOS
+Perfis, calibracao e logs ficam em:
+%LOCALAPPDATA%\AutobotTibia
+
+O botao Pasta de dados abre esse diretorio. Atualizar ou mover Autobot.exe preserva
+esses arquivos. Os exemplos existentes nao sao sobrescritos automaticamente.
+Se ja utiliza o projeto em Python, pode escolher o perfil atual no campo Perfil
+personalizado. Para reutilizar a calibracao, copie o YAML e seus templates para a
+subpasta calibration da pasta de dados, com o aplicativo fechado.
+
+FORMATO
+Executavel portatil Windows x64, com Python e dependencias incluidos. Nao e um
+instalador com assistente; voce pode criar um atalho para o executavel.
+Esta pre-release nao possui assinatura Authenticode. Nao e necessario desativar
+o antivirus ou outras protecoes do Windows para utilizar o projeto.
+
+VALIDACAO
+O workflow verifica os perfis, recursos do painel, bibliotecas de visao/entrada,
+abertura da API em simulacao e a janela do aplicativo no Windows.
+Isso nao comprova funcionamento autonomo ou ausencia de mortes no jogo real.
+
+Repositorio: https://github.com/rickamaral94/Autobot-tibia
