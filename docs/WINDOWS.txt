@@ -42,11 +42,20 @@ A aba Conhecimento inclui catálogo e mapas offline. Preços de market são loca
 e datados; dados de referência não habilitam ações automaticamente.
 Fontes e licenças ficam incluídas em autobot/knowledge/data no pacote.
 
-CALIBRACAO
-Clique em Capturar em 5 segundos e use Alt+Tab para deixar o Tibia em primeiro plano.
-A captura ocorre no servidor; volte ao painel depois. Cancelar captura preserva a
-imagem anterior. Confira o titulo da janela mostrado e as regioes/cores da tela.
-Defina ui_anchor (elemento fixo), hp_bar e mana_bar; preencha os maximos de vida e
-mana no perfil. Testar leitura mostra as pendencias. Apos Salvar calibracao, clique
-em Reiniciar no painel para aplicar. O perfil inicial permanece em manutencao,
-sem regras de cura/ataque ate configura-las; abrir o jogo nao inicia a automacao.
+CALIBRACAO AUTOMATICA (0.3.9)
+Abra o painel no modo Cliente real e deixe o Tibia em primeiro plano. O preset
+oficial reconhece barras retangulares de vida/mana, cores e moldura, sem arrastar
+regioes. O reconhecimento acontece mesmo com a execucao pausada/em observacao.
+O titulo da janela precisa corresponder ao perfil. Tentativas ocorrem a cada 2 s.
+
+Em Calibracao, Capturar em 5 segundos ou Carregar imagem tambem executam o
+reconhecimento e mostram o rascunho. Salvar calibracao permite reutilizar a moldura.
+Uma imagem importada nunca substitui a captura ao vivo. Captura preta continua
+sendo um bloqueio informado no painel.
+
+O OCR tenta ler atual/maximo; valores ambiguos ficam desconhecidos. No modo real,
+um maximo detectado exige duas leituras iguais antes de ser utilizado. Maximos
+ja configurados no perfil continuam disponiveis. Layouts nao reconhecidos ainda
+podem usar os controles manuais; auto_detect: false desativa o reconhecimento.
+Isso configura a leitura basica: cura, ataques, rotas, inventario e demais acoes
+continuam dependendo de regras e leituras proprias. O modo observacao permanece.

@@ -1,6 +1,6 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.8 inclui um executável portátil `Autobot.exe`,
+**Windows sem Python/CMD:** a versão 0.3.9 inclui um executável portátil `Autobot.exe`,
 com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
@@ -50,6 +50,12 @@ cotações locais por servidor/mundo. Cobertura medida, origem, licenças e limi
 com cancelamento e identificação do título capturado. Leituras desconhecidas não são
 apresentadas como personagem offline. O painel explica as pendências de configuração.
 Veja [CALIBRACAO-038.md](docs/CALIBRACAO-038.md).
+
+**Versão 0.3.9:** reconhecimento automático de barras retangulares de vida/mana,
+cores, resolução e moldura no preset oficial ao abrir o cliente real com foco confirmado.
+Capturas e imagens importadas também recebem um rascunho automático. OCR restrito a
+atual/máximo permanece conservador; máximos inconclusivos continuam desconhecidos.
+Veja [CALIBRACAO-039.md](docs/CALIBRACAO-039.md).
 
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.

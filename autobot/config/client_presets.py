@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from ..perception.calibration import Calibration
 
+# Aceita o título padrão com nome do personagem; títulos personalizados são preservados.
+OFFICIAL_WINDOW_TITLE = r"(?i)^Tibia(?: - [^\r\n-]+)?$"
+
 OFFICIAL_CONTROLS = "https://www.tibia.com/gameguides/?subtopic=manual&section=controls"
 OFFICIAL_INTERFACE = "https://www.tibia.com/gameguides/?subtopic=manual&section=interface"
 
@@ -10,7 +13,7 @@ OFFICIAL_INTERFACE = "https://www.tibia.com/gameguides/?subtopic=manual&section=
 def official_calibration() -> Calibration:
     # A zero resolution deliberately remains uncalibrated until a real capture is loaded.
     # Hotkeys changed by the player or an OT must be overridden in the saved calibration.
-    return Calibration(name="tibia_oficial", client_preset="tibia_official", resolution=[0, 0],
+    return Calibration(name="tibia_oficial", client_preset="tibia_official", auto_detect=True, resolution=[0, 0],
                        input={"stop_attack_key": "esc", "logout_key": "ctrl+l",
                               "use_at_button": "left", "use_at_modifier": "ctrl"})
 

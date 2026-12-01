@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import io
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -107,6 +107,23 @@ def main():
                 page.locator('#cTest').click()
                 page.wait_for_function("document.querySelector('#cSteps').textContent.includes('ui_anchor')")
                 page.screenshot(path=str(output / "calibration-capture.png"), full_page=True)
+                fixture = Image.new('RGB',(1000,700),(90,90,90))
+                draw = ImageDraw.Draw(fixture)
+                for x,color,filled in ((24,(0,190,0),200),(367,(0,70,190),266)):
+                    draw.rectangle((x-2,30,x+334,43),fill=(130,130,130),outline=(30,30,30))
+                    draw.rectangle((x,32,x+332,41),fill=(24,24,24))
+                    draw.rectangle((x,32,x+filled-1,41),fill=color)
+                fixture_path=output/'calibration-fixture.png'
+                fixture.save(fixture_path)
+                page.locator('#cFile').set_input_files(str(fixture_path))
+                page.wait_for_function("document.querySelector('#cmsg').textContent.includes('referência reconhecida')")
+                auto_data=json.loads(page.locator('#cyaml').input_value())
+                auto_result=json.loads(page.locator('#cres').inner_text())
+                assert auto_data['resolution']==[1000,700] and auto_data['hp_bar']['region']['w']==333
+                assert abs(auto_result['percentages']['hp']-60)<1 and auto_result['reference_only']
+                assert auto_data['ui_anchor']['file'].startswith('auto-anchor-')
+                page.screenshot(path=str(output/'calibration-auto.png'),full_page=True)
+
                 page.get_by_role("button", name="Logs e aprendizado", exact=True).click()
                 page.screenshot(path=str(output / "logs-desktop.png"), full_page=True)
                 page.set_viewport_size({"width": 390, "height": 844})
@@ -115,7 +132,7 @@ def main():
                 assert not errors, errors
                 print(json.dumps({"ui": "passed", "page_rows": 500, "pagination": True,
                     "export": True, "html_escaped": True, "mobile_no_horizontal_overflow": True,
-                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "js_errors": errors}))
+                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "js_errors": errors}))
                 browser.close()
         finally:
             srv.shutdown()

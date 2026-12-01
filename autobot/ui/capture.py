@@ -56,7 +56,7 @@ class CalibrationCapture:
                 if cancel.is_set() or capture_id != self._id or self._closed:
                     return
                 self.image = result['png']
-                self._metadata = {k:v for k,v in result.items() if k != 'png'}
+                self._metadata = {'source':'live', **{k:v for k,v in result.items() if k != 'png'}}
                 self._state = 'ready'
         except Exception as exc:
             with self.lock:
@@ -91,7 +91,7 @@ class CalibrationCapture:
             self.cancel()
             if self._id is not None:
                 self._state = 'cancelled'
-            self._metadata, self._error = {}, None
+            self._metadata, self._error = {'source':'imported'}, None
             self.image = image
 
     def close(self):

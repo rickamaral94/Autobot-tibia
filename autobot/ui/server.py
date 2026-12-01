@@ -237,9 +237,12 @@ class PanelServer:
             h._send(202, self.capture.start())
         elif path == "/api/calibration/capture/cancel":
             h._send(200, self.capture.cancel(body.get("id")))
+        elif path == "/api/calibration/auto":
+            h._send(200, self._calib_auto(body))
         elif path == "/api/calibration/test":
             h._send(200, self._calib_test(body["yaml"]))
         elif path == "/api/calibration/save":
+            self._require_idle()
             from ..perception.calibration import Calibration
             data = yaml.safe_load(body["yaml"])
             Calibration.model_validate(data)
@@ -330,6 +333,34 @@ class PanelServer:
         img.save(buf, "PNG")
         return buf.getvalue()
 
+    def _calib_auto(self, body):
+        import hashlib
+        import numpy as np
+        from PIL import Image
+        from ..perception.autocalibration import detect
+        from ..perception.calibration import Calibration
+        with self.capture.lock:
+            raw = self.capture.image
+            metadata = self.capture.status()
+        if raw is None:
+            raise ValueError("carregue ou capture uma imagem primeiro")
+        if metadata.get('source') == 'live' and (metadata.get('focus_matches') is not True or metadata.get('title_changed')):
+            raise ValueError("Captura sem foco confirmado no cliente configurado. Confira o título da janela no perfil.")
+        previous = Calibration.model_validate(yaml.safe_load(body['yaml'])) if body.get('yaml') else None
+        img = np.asarray(Image.open(io.BytesIO(raw)).convert('RGB'))
+        result = detect(img, previous)
+        c = result.calibration
+        cp = Path(self.app.calibration_path or "calibration/calibracao.yaml")
+        name = 'auto-anchor-' + hashlib.sha256(result.anchor.tobytes()).hexdigest()[:16] + '.png'
+        c.ui_anchor.file = name
+        cp.parent.mkdir(parents=True,exist_ok=True)
+        Image.fromarray(result.anchor).save(cp.parent/name)
+        return {'data':c.model_dump(mode='json',exclude_none=True),
+                'percentages':result.percentages, 'maxima':result.maxima,
+                'source':metadata.get('source','imported'),
+                'reference_only':metadata.get('source') != 'live',
+                'note':'Regiões, cores e moldura reconhecidas. Máximos são sugestões até confirmação na leitura ao vivo.'}
+
     def _calib_test(self, text: str) -> dict:
         import numpy as np
         from PIL import Image
@@ -372,6 +403,10 @@ class PanelServer:
         if not self.app.bundle.profile.healing:
             pending.append("Nenhuma regra de cura/mana configurada. O perfil inicial não executa ações só por abrir o jogo.")
         out["pendencias"] = pending
+        out["image_source"] = self.capture.status().get("source", "imported")
+        out["reference_only"] = out["image_source"] != "live"
+        if out["reference_only"]:
+            pending.insert(0,"Teste de imagem importada: não comprova captura nem conexão ao vivo.")
         out["tempo_ms"] = round(ms, 1)
         return out
 
