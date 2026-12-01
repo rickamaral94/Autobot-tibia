@@ -51,6 +51,8 @@ class Arbiter:
         self._failures: dict = {}          # key -> falhas consecutivas
         self._blocked_until: dict = {}     # key -> instante
         self._disabled_reason: Optional[str] = None
+        self.latched_reason: Optional[str] = None
+        self.mutation_barrier = None
         self.last_results: list = []
         self.sent_count = 0
         self._obs_seen: dict = {}
@@ -65,17 +67,22 @@ class Arbiter:
     def enabled(self) -> bool:
         return self._disabled_reason is None
 
-    def disable(self, reason: str) -> None:
+    def disable(self, reason: str, latched: bool = False) -> None:
         # Signal before taking the send lock: multi-input commands can abort mid-sequence.
         self._cancel.set()
-        if self._disabled_reason is None:
-            self.log.alert(self.clock.now(), f"Execução desativada: {reason}", level="critico")
+        was_enabled = self._disabled_reason is None
         self._disabled_reason = reason
+        if latched:
+            self.latched_reason = reason
+        if was_enabled:
+            self.log.alert(self.clock.now(), f"Execução desativada: {reason}", level="critico")
         with self._send_lock:
             self._proposals.clear()
 
     def enable(self) -> None:
         with self._send_lock:
+            if self.latched_reason:
+                raise ValueError("falha de execução bloqueada: reinicie o aplicativo/painel antes de retomar")
             self._disabled_reason = None
             self._cancel.clear()
 
@@ -105,6 +112,12 @@ class Arbiter:
 
     def clear_pending(self) -> None:
         self._pending.clear()
+
+    def pending_mutations(self) -> list:
+        return [p.cmd.reason for p in self._pending.values() if p.cmd.mutates()]
+
+    def pending_mutation_ids(self) -> set:
+        return {p.cmd.id for p in self._pending.values() if p.cmd.mutates()}
 
     # ------------------------------------------------------------------
     def _finish(self, cmd: Command, outcome: Outcome) -> None:
@@ -180,6 +193,8 @@ class Arbiter:
             elif not self.backend.supports(cmd.kind):
                 outcome = Outcome.UNSUPPORTED
             elif key in self._pending:
+                outcome = Outcome.BLOCKED_PENDING
+            elif cmd.mutates() and self.mutation_barrier and self.mutation_barrier():
                 outcome = Outcome.BLOCKED_PENDING
             elif self.is_blocked(key):
                 outcome = Outcome.BLOCKED_REPEAT

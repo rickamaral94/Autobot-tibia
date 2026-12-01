@@ -108,3 +108,10 @@ DEFAULT_SCENARIO = {
 
 def default_scenario() -> dict:
     return copy.deepcopy(DEFAULT_SCENARIO)
+
+
+def steady_scenario() -> dict:
+    """Três spawns fictícios com os mesmos atributos; sem alterar margens do perfil."""
+    scenario = default_scenario()
+    scenario["spawns"] = [scenario["spawns"][i] for i in (1, 2, 5)]
+    return scenario

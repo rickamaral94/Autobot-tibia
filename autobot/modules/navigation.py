@@ -97,7 +97,8 @@ class RouteRunner:
             else:
                 self.status = "done"
                 planner = getattr(self.ctx, "planner", None)
-                if planner and not self.ctx.arbiter.observe and not self._recorded:
+                configured = any(r is self.route for r in self.ctx.bundle.routes.values())
+                if planner and configured and not self.ctx.arbiter.observe and not self._recorded:
                     planner.memory.add("route", self.route.name, 1, self.ctx.now() - self.started_at)
                     self._recorded = True
         self._reset_wp()

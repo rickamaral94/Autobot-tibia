@@ -36,8 +36,10 @@ habilita sessões ilimitadas ou reconexão.
 - Janelas de eficiência: até 2.000 por contexto, com 30 exibidas/exportadas pelo painel.
 
 O banco dos eventos fica em `logs/events/`; as estatísticas em `logs/memory/`. O contexto
-separa simulador/real e perfil, servidor, cliente e regras relevantes. Preferências novas
-de retenção não mudam a identidade da 0.3.3, preservando sua memória compatível. Os JSONL
+separa simulador/real e perfil, servidor, cliente e regras relevantes. Na 0.3.6 o conteúdo das rotas também integra a identidade: alterar uma rota inicia
+um contexto novo. A mudança de formato gera um contexto novo ao atualizar da 0.3.5;
+os bancos anteriores permanecem no disco, sem migração automática. Preferências de
+retenção e os limites de reentrada não mudam essa identidade. Os JSONL
 antigos não são importados automaticamente para o banco de eventos nem usados como treino.
 `memory_enabled: false` mantém a aprendizagem somente nesta execução; os logs explícitos
 da aplicação continuam sendo gravados, como o JSONL já era anteriormente.

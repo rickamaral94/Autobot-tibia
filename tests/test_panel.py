@@ -94,6 +94,29 @@ def test_panel_only_binds_localhost():
         PanelServer(object(), host="0.0.0.0", port=0)
 
 
+def test_blocked_runtime_does_not_block_panel_or_emergency(panel):
+    app, srv, base = panel
+    _, fresh = call(base + "/api/status")
+    assert fresh["snapshot"] is not None and "tempos_laco" in fresh
+    entered, release = threading.Event(), threading.Event()
+    def hold():
+        with app.runtime.lock, app.ctrl._control_lock:
+            entered.set()
+            release.wait(8)
+    worker = threading.Thread(target=hold, daemon=True); worker.start()
+    try:
+        assert entered.wait(2)
+        code, st = call(base + "/api/status")
+        assert code == 200 and st["estado"] == "SEM_RESPOSTA"
+        assert st["snapshot"] is None and st["percepcao"] is None
+        assert call(base + "/api/learning")[0] == 503
+        assert call(base + "/api/control", {"action":"start"}, token=srv.token)[0] == 503
+        assert call(base + "/api/control", {"action":"emergency"}, token=srv.token)[0] == 200
+        assert app.ctrl.arbiter.disabled_reason and app.ctrl._stop_requested
+    finally:
+        release.set(); worker.join(2)
+
+
 def test_equipment_and_training_panel_contract(panel):
     app,srv,base=panel
     _,profile=call(base+"/api/profile")

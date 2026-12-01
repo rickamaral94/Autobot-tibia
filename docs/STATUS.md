@@ -13,6 +13,11 @@ A **0.3.4** amplia o histórico e adiciona logs persistentes, busca/exportação
 retroalimentação numérica limitada. Veja [LOGS-APRENDIZADO.md](LOGS-APRENDIZADO.md).
 Essas funções não substituem a validação da percepção e das ações no cliente real.
 
+A **0.3.6** corrige reenvio de compra após interrupção, ciclos de fuga/reentrada,
+reativação indevida após watchdog e espera indefinida do painel durante captura bloqueada.
+Inclui métricas do laço e cache das estatísticas de rota. Resultados e limites:
+[SESSOES-LONGAS-RODADA-3.md](SESSOES-LONGAS-RODADA-3.md).
+
 ## Etapas
 
 | Etapa | Situação |

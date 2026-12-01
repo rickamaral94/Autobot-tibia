@@ -1,4 +1,4 @@
-AUTOBOT PARA WINDOWS - 0.3.5 (PRE-RELEASE)
+AUTOBOT PARA WINDOWS (PRE-RELEASE)
 
 COMO ABRIR
 1. Baixe Autobot.exe da pre-release oficial do repositorio.

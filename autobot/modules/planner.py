@@ -25,6 +25,9 @@ class Planner:
         self.encounters = memory.stats("encounter")
         self._engaged = None
         self._finished = False
+        self._route_cache = {}
+        self._route_revision = -1
+        self._route_cache_time = -1e9
 
     def update(self, state, observe=False):
         ctx, s, now = self.ctx, self.ctx.snap, self.ctx.now()
@@ -92,7 +95,11 @@ class Planner:
 
     def return_seconds(self):
         route = self.ctx.bundle.routes["to_town"].name
-        measured = self.memory.stats("route").get(route)
+        revision = self.memory.revision("route")
+        if revision != self._route_revision or self.ctx.now() - self._route_cache_time >= 5:
+            self._route_cache = self.memory.stats("route")
+            self._route_revision, self._route_cache_time = revision, self.ctx.now()
+        measured = self._route_cache.get(route)
         # Use the more conservative of configured estimate and historical mean.
         estimate = self.cfg.return_seconds
         if measured and measured["samples"]:

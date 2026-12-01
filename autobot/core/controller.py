@@ -7,6 +7,7 @@ Ciclo de cada tick:
 from __future__ import annotations
 
 from enum import Enum
+from collections import deque
 from functools import wraps
 import threading
 from typing import Optional
@@ -76,6 +77,7 @@ class Controller:
                                default_cooldown=s.default_cooldown,
                                cooldown_margin=s.cooldown_margin_s)
         self.ctx = Ctx(bundle, clock, self.log, self.arbiter)
+        self.arbiter.mutation_barrier = lambda: self.ctx.bb.transaction_interrupted or bool(self.ctx.bb.interrupted_mutations)
         self.progress_guard = ProgressGuard(self.ctx)
         self.validator = PerceptionValidator(p.safety.min_confidence, p.safety.max_observation_age_s)
         self.healing = Healing(self.ctx)
@@ -105,7 +107,10 @@ class Controller:
         self.last_tick_t = clock.now()
         self.ticks = 0
         self.started = False
+        self._stop_requested = None
         self.emergency_cause: Optional[str] = None
+        self.emergency_times = deque()
+        self.reentry_after = 0.0
         self.too_many = False
         self.last_decision: dict = {}
         if bundle.warnings:
@@ -124,10 +129,18 @@ class Controller:
 
     @serialized
     def start(self) -> None:
+        if self.arbiter.latched_reason:
+            raise ValueError("falha de execução bloqueada: use Reiniciar antes de iniciar outra sessão")
+        if self.state == State.ENCERRADO:
+            raise ValueError("sessão encerrada: use Reiniciar para iniciar uma nova sessão")
+        if self.started:
+            if self.state == State.PAUSADO:
+                self.resume()
+            return
+        self.arbiter.enable()
         self.started = True
         self.progress_guard = ProgressGuard(self.ctx)
         self.ctx.session_start = self.clock.now()
-        self.arbiter.enable()
         self._go(State.PREPARAR, "início solicitado pelo usuário")
 
     @serialized
@@ -137,6 +150,25 @@ class Controller:
     @serialized
     def resume(self) -> None:
         if self.state == State.PAUSADO:
+            if self.arbiter.latched_reason:
+                raise ValueError("falha de execução bloqueada: use Reiniciar antes de retomar")
+            if not self.started:
+                self.start()
+                return
+            ctx = self.ctx
+            if ctx.bb.transaction or ctx.bb.transaction_interrupted or ctx.bb.interrupted_mutations:
+                if self.arbiter.pending_mutations():
+                    raise ValueError("aguarde a confirmação pendente e confira inventário/saldo antes de retomar")
+                if ctx.health is None or not ctx.health.is_ok("ui", "vitals", "inventory") or \
+                        (ctx.bb.transaction and not ctx.usable(ctx.snap.money)) or \
+                        ((ctx.bb.transaction or {}).get("requires_bank") and not ctx.usable(ctx.snap.bank)):
+                    raise ValueError("leia e confira inventário, saldo e banco antes de retomar a transação interrompida")
+                self.log.emit(ctx.now(), "controle", "Retomada manual após conferência da transação interrompida",
+                              transaction=ctx.bb.transaction)
+                ctx.complete_transaction()
+                ctx.bb.transaction_interrupted = False
+                ctx.bb.interrupted_mutations.clear()
+                self.arbiter.clear_pending()
             # A retomada manual reconhece o novo patamar; nunca há retomada automática da perda.
             if self.progress_guard.confirmed:
                 self.progress_guard = ProgressGuard(self.ctx)
@@ -150,10 +182,16 @@ class Controller:
 
     def emergency_stop(self, reason: str = "tecla de emergência") -> None:
         """Parada imediata: nenhuma ação é enviada depois disto."""
+        self._stop_requested = reason
         self.arbiter.disable(reason)
-        # Cancel inputs first; serialize generator/state changes with the active tick.
-        with self._control_lock:
+        # Não bloqueia a interface esperando uma captura nativa que deixou de responder.
+        if not self._control_lock.acquire(blocking=False):
+            return
+        try:
+            self._stop_requested = None
             self._go(State.ENCERRADO, reason)
+        finally:
+            self._control_lock.release()
 
     @serialized
     def start_training(self):
@@ -185,6 +223,14 @@ class Controller:
             if new == State.EMERGENCIA:
                 self.metrics.emergencies += 1
                 self.ctx.bb.flags.pop("escape_used", None)
+                cfg = self.ctx.profile.autonomy
+                self.emergency_times.append(now)
+                while self.emergency_times and now - self.emergency_times[0] > cfg.emergency_window_s:
+                    self.emergency_times.popleft()
+                self.reentry_after = now + cfg.emergency_cooldown_s
+                if len(self.emergency_times) >= cfg.max_emergencies_per_window:
+                    self.ctx.bb.end_reason = "limite de emergências repetidas: revisar caça/rota antes de nova sessão"
+                    self.log.alert(now, self.ctx.bb.end_reason, level="critico")
             if new == State.ENCERRADO:
                 self.planner.flush()
                 self.feedback.flush()
@@ -193,6 +239,10 @@ class Controller:
 
     def _pause(self, kind: str, reason: str) -> None:
         self.arbiter.discard_proposals()
+        if self.ctx.bb.transaction or self.ctx.bb.transaction_interrupted or self.arbiter.pending_mutations():
+            self.ctx.bb.transaction_interrupted = True
+            kind = "critico"
+            reason = "transação interrompida; confira inventário e saldo antes de Retomar: " + reason
         if self.state != State.PAUSADO:
             self.resume_state = State.PREPARAR
         self.pause_kind = kind
@@ -203,6 +253,10 @@ class Controller:
 
     def _close_proc(self) -> None:
         if self.proc is not None:
+            if not self.proc.done:
+                if self.ctx.bb.transaction:
+                    self.ctx.bb.transaction_interrupted = True
+                self.ctx.bb.interrupted_mutations.update(self.arbiter.pending_mutation_ids())
             self.proc.close()
             self.proc = None
 
@@ -282,10 +336,20 @@ class Controller:
     # ------------------------------------------------------------- tick
     @serialized
     def tick(self) -> None:
+        if self._stop_requested:
+            reason, self._stop_requested = self._stop_requested, None
+            self.arbiter.discard_proposals()
+            self._go(State.ENCERRADO, reason)
+            return
         now = self.clock.now()
         self.ticks += 1
         self.last_tick_t = now
         snap = self.perception.read()
+        if self._stop_requested:
+            reason, self._stop_requested = self._stop_requested, None
+            self.arbiter.discard_proposals()
+            self._go(State.ENCERRADO, reason)
+            return
         health = self.validator.check(snap, now)
         self.ctx.update(snap, health)
         self.ctx.bb.flags["state"] = self.state.value
@@ -323,6 +387,12 @@ class Controller:
     def _execute(self, snap):
         self.ctx.bb.flags["state"] = self.state.value
         results = self.arbiter.step(snap)
+        from .commands import Outcome
+        for cmd, outcome in results:
+            if outcome in (Outcome.CONFIRMED, Outcome.FAILED, Outcome.ERROR):
+                self.ctx.bb.interrupted_mutations.discard(cmd.id)
+        if any(cmd.mutates() and outcome in (Outcome.FAILED, Outcome.ERROR) for cmd, outcome in results):
+            self.ctx.bb.transaction_interrupted = True
         self.diagnostics.observe(results, observe=self.observe)
         self.feedback.observe(results, observe=self.observe)
         return results
@@ -333,6 +403,9 @@ class Controller:
         snap, health = ctx.snap, ctx.health
         p = self.bundle.profile
         if not self.started:
+            return False
+        if not self.arbiter.enabled and self.state != State.PAUSADO:
+            self._pause("critico", self.arbiter.disabled_reason or "execução desativada")
             return False
         # morte
         if snap.dead.known and snap.dead.value:
@@ -371,7 +444,7 @@ class Controller:
         if not health.is_ok(*groups):
             self._pause("percepcao", f"leitura inconsistente: {health.why(*groups)}")
             return False
-        end = self._session_end_reason()
+        end = ctx.bb.end_reason or self._session_end_reason()
         if end:
             ctx.bb.end_reason = ctx.bb.end_reason or end
             # Finaliza transações em curso e restaura treinos pelos respectivos handlers.
@@ -399,6 +472,9 @@ class Controller:
             self.prev_hunt_state = self.state
             self.emergency_cause = cause
             self._go(State.EMERGENCIA, cause)
+        if ctx.bb.transaction_interrupted and self.state not in (State.EMERGENCIA, State.RECUPERAR, State.DESCANSAR):
+            self._pause("critico", "transação sem resultado confiável; confira inventário e saldo antes de Retomar")
+            return False
         return True
 
     def _check_state_timeout(self) -> None:
@@ -409,6 +485,17 @@ class Controller:
     # ------------------------------------------------------------ handlers
     def _h_preparar(self) -> None:
         ctx, p = self.ctx, self.bundle.profile
+        if ctx.bb.transaction or ctx.bb.transaction_interrupted:
+            self._pause("critico", "resultado anterior exige conferência manual; nova transação não será iniciada")
+            return
+        if ctx.bb.interrupted_mutations:
+            self.reason = "aguardando a confirmação da movimentação anterior"
+            return
+        end = ctx.bb.end_reason or self._session_end_reason()
+        if end:
+            ctx.bb.end_reason = end
+            self._go(State.ENCERRADO if p.session.mode == "manutencao" else State.DESCANSAR, end)
+            return
         if p.session.mode == "manutencao":
             end = self._session_end_reason()
             if end:
@@ -558,6 +645,10 @@ class Controller:
 
     def _h_coletar(self) -> None:
         ctx = self.ctx
+        if ctx.bb.interrupted_mutations:
+            self._propose_all(self.combat.propose(defensive=True))
+            self.reason = "aguardando a confirmação da coleta anterior"
+            return
         self.looting.observe()
         end = self._session_end_reason()
         if end:
@@ -580,6 +671,9 @@ class Controller:
 
     def _town_task(self, factory, name: str) -> None:
         ctx = self.ctx
+        if ctx.bb.interrupted_mutations:
+            self.reason = "aguardando confirmação antes de planejar nova transação"
+            return
         # A retirada não pode ser preterida indefinidamente por novos atacantes.
         if not ctx.in_hunt_area() and not ctx.bb.return_reason and not ctx.bb.end_reason:
             self._propose_all(self.combat.propose(defensive=True))
@@ -631,6 +725,10 @@ class Controller:
     def _h_recuperar(self) -> None:
         status, _food = self.rest.recover_tick()   # comida já proposta no tick
         if status == "done":
+            if self.ctx.usable(self.ctx.snap.in_protection_zone) and self.ctx.snap.in_protection_zone.value \
+                    and self.ctx.now() < self.reentry_after:
+                self.reason = f"recuperado; aguardando {self.reentry_after-self.ctx.now():.0f}s antes de tentar a caça novamente"
+                return
             self._go(State.PREPARAR, "vida e mana nos valores desejados")
         elif status == "no_regen":
             self._pause("critico", "nenhuma recuperação observada (regeneração não pode ser "
@@ -778,6 +876,11 @@ class Controller:
             "gasto_sessao": ctx.bb.spent_session,
             "protecao_progresso": self.progress_guard.status(),
             "planejamento": dict(self.planner.decision),
+            "resiliencia": {"emergencias_na_janela": sum(ctx.now()-t <= ctx.profile.autonomy.emergency_window_s for t in self.emergency_times),
+                "espera_para_reentrada_s": max(0, round(self.reentry_after-ctx.now(), 1)),
+                "transacao_pendente": ctx.bb.transaction,
+                "transacao_interrompida": ctx.bb.transaction_interrupted,
+                "falha_bloqueada": self.arbiter.latched_reason},
             "diagnosticos": list(self.diagnostics.recent),
             "aprendizado": self.planner.suggestions(),
             "equipamentos": dict(self.equipment_manager.report),

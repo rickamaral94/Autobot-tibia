@@ -1,6 +1,6 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.5 inclui um executável portátil `Autobot.exe`,
+**Windows sem Python/CMD:** a versão 0.3.6 inclui um executável portátil `Autobot.exe`,
 com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
@@ -35,6 +35,11 @@ logs persistentes pesquisáveis e a aba **Logs e aprendizado**, com filtros, pag
 exportação e janelas de eficiência. A retroalimentação usa resultados observados para
 ordenar ataques elegíveis do mesmo tipo e antecipar o retorno se o consumo aumentar.
 Não altera cura, orçamento ou limites de risco. Veja [LOGS-APRENDIZADO.md](docs/LOGS-APRENDIZADO.md).
+
+**Versão 0.3.6:** limita ciclos de fuga e reentrada, impede repetir transações interrompidas,
+preserva o relógio da sessão e bloqueia retomada após watchdog/falha do laço. O painel
+mostra a saúde da sessão e continua respondendo quando a captura trava.
+Avaliação e resultados: [SESSOES-LONGAS-RODADA-3.md](docs/SESSOES-LONGAS-RODADA-3.md).
 
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.
