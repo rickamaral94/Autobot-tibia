@@ -389,6 +389,7 @@ class SessionCfg(_M):
     max_duration_min: float = 120
     max_hunt_minutes_without_kill: float = 10
     stop_on_player_seen: bool = False
+    stop_on_progress_loss: bool = True  # pausa ao detectar queda de XP/nível; não impede a perda
     end_action: Literal["rest", "logout", "stop"] = "rest"
     hunt_only: bool = False               # sem treino entre caçadas
 

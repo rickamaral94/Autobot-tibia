@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from ..core.commands import Command, Kind, Priority
+from ..core.commands import Command, Kind, Outcome, Priority
 from ..core.proc import Proc, ProcFail, send, wait_until
 from ..core.types import Connection
 from .trade import travel_to
@@ -94,6 +94,10 @@ class Rest:
         if p.rest.logout_hotkey:
             cmd = Command(Kind.PRESS_KEY, Priority.TRADE, self.SOURCE, "encerrar sessão (logout)",
                           payload={"key": p.rest.logout_hotkey})
+        def logout_sent(_cmd, outcome):
+            if outcome == Outcome.SENT:
+                ctx.bb.flags["expected_offline"] = True
+        cmd.on_result = logout_sent
         yield from send(ctx, cmd)
         yield from wait_until(ctx, lambda: ctx.snap.connection.known and
                               ctx.snap.connection.value == Connection.OFFLINE, 10,
@@ -184,8 +188,12 @@ class Training:
         if pos is None:
             raise ProcFail("locations.training não configurado")
         yield from travel_to(ctx, pos, tolerance=1, source=self.SOURCE)
+        def offline_sent(_cmd, outcome):
+            if outcome == Outcome.SENT:
+                ctx.bb.flags["expected_offline"] = True
         yield from send(ctx, Command(Kind.USE_AT, Priority.TRADE, self.SOURCE,
-                                     "iniciar treino offline", payload={"pos": pos}))
+                                     "iniciar treino offline", payload={"pos": pos},
+                                     on_result=offline_sent))
         yield from wait_until(ctx, lambda: ctx.snap.connection.known and
                               ctx.snap.connection.value == Connection.OFFLINE, 10,
                               "treino offline não iniciou (personagem continua online)")

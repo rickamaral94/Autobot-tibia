@@ -37,12 +37,15 @@ def travel_to(ctx, pos: Position, tolerance: int = 0, source: str = SRC,
 
 
 def _new_messages(ctx, since: int) -> list:
-    return [m for _t, m in ctx.messages[since:]]
+    try:
+        return ctx.messages_since(since)
+    except ValueError as exc:
+        raise ProcFail(str(exc), critical=True, code="npc_history") from exc
 
 
 def npc_say(ctx, line: str, npc: str = "", expect_reply: bool = True, transaction: bool = False) -> Proc:
     cfg = ctx.server.npc
-    mark = len(ctx.messages)
+    mark = ctx.message_cursor
     yield from send(ctx, Command(Kind.SAY, Priority.TRADE, SRC, f"falar com NPC: {line}",
                                  payload={"text": line}, non_idempotent=transaction))
     if not expect_reply:

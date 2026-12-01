@@ -19,6 +19,12 @@ de compatibilidade automática. Veja [CLIENTE-OFICIAL.md](docs/CLIENTE-OFICIAL.m
 corpos/depósitos e revalida as condições de cada troca de equipamento. Inclui testes automáticos
 em Linux/Windows. Veja [AUTONOMIA-RODADA-1.md](docs/AUTONOMIA-RODADA-1.md).
 
+**Versão 0.3.3:** corrige diálogos após o histórico encher, retirada sob ataque, fuga com
+vida crítica, coleta durante caminhada e limites de sessão. Detecta quedas observadas de
+XP/nível e exige retomada manual após confirmação. Inclui ensaio reproduzível de sessões
+prolongadas; não garante ausência de morte ou perda de XP no jogo real.
+Veja [a nova avaliação de autonomia](docs/AUTONOMIA-RODADA-2.md).
+
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.
 Detalhes e limites: [AUTONOMIA.md](docs/AUTONOMIA.md) e [CLIENTE-CALIBRADO.md](docs/CLIENTE-CALIBRADO.md).

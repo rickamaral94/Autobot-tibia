@@ -28,6 +28,7 @@ from .eventlog import EventLog
 from .memory import SessionMemory
 from .diagnostics import Diagnostics
 from .proc import ProcRunner
+from .progress import ProgressGuard
 from .types import Clock, Connection
 
 
@@ -74,6 +75,7 @@ class Controller:
                                default_cooldown=s.default_cooldown,
                                cooldown_margin=s.cooldown_margin_s)
         self.ctx = Ctx(bundle, clock, self.log, self.arbiter)
+        self.progress_guard = ProgressGuard(self.ctx)
         self.validator = PerceptionValidator(p.safety.min_confidence, p.safety.max_observation_age_s)
         self.healing = Healing(self.ctx)
         self.combat = Combat(self.ctx)
@@ -120,6 +122,7 @@ class Controller:
     @serialized
     def start(self) -> None:
         self.started = True
+        self.progress_guard = ProgressGuard(self.ctx)
         self.ctx.session_start = self.clock.now()
         self.arbiter.enable()
         self._go(State.PREPARAR, "início solicitado pelo usuário")
@@ -131,6 +134,9 @@ class Controller:
     @serialized
     def resume(self) -> None:
         if self.state == State.PAUSADO:
+            # A retomada manual reconhece o novo patamar; nunca há retomada automática da perda.
+            if self.progress_guard.confirmed:
+                self.progress_guard = ProgressGuard(self.ctx)
             self.arbiter.enable()
             self._go(State.PREPARAR, "retomado pelo usuário")
 
@@ -167,6 +173,7 @@ class Controller:
             self.log.emit(now, "estado", f"{self.state.value} -> {new.value}: {reason}",
                           de=self.state.value, para=new.value)
             self.history.append((round(now, 2), self.state.value, new.value, reason))
+            self.history = self.history[-300:]
             self._close_proc()
             self.state = new
             self.state_since = now
@@ -174,6 +181,7 @@ class Controller:
                 self.rest.reset()
             if new == State.EMERGENCIA:
                 self.metrics.emergencies += 1
+                self.ctx.bb.flags.pop("escape_used", None)
             if new == State.ENCERRADO:
                 self.planner.flush()
                 self.memory.finish({"reason": reason, "metrics": self.metrics.per_hour()})
@@ -280,11 +288,10 @@ class Controller:
         if self.started and self.state not in (State.PAUSADO, State.ENCERRADO):
             self.planner.update(self.state.value, observe=self.observe)
             self.planner.evaluate()
-        if snap.messages.known:
+        if self.ctx.usable(snap.messages):
+            self.ctx.record_messages(snap.messages.value)
             for m in snap.messages.value:
-                self.ctx.messages.append((now, m))
                 self.log.emit(now, "mensagem", m, level="debug")
-            self.ctx.messages = self.ctx.messages[-300:]
         if self.state == State.ENCERRADO:
             self.arbiter.step(snap)
             return
@@ -325,11 +332,19 @@ class Controller:
             return False
         # desconexão
         if health.connection == Connection.OFFLINE:
-            if self.state == State.DESCANSAR or ctx.bb.flags.get("expected_offline"):
+            if ctx.bb.flags.get("expected_offline"):
                 self._go(State.ENCERRADO, "sessão encerrada (logout/treino offline)")
             elif not (self.state == State.PAUSADO and self.pause_kind == "critico"):
                 self._pause("critico", "desconexão detectada; reconexão automática não é feita "
                             "(credenciais nunca são manipuladas pelo robô)")
+            return False
+        if p.session.stop_on_progress_loss and self.progress_guard.check():
+            kind = "critico" if self.progress_guard.confirmed else "percepcao"
+            if self.state == State.PAUSADO and self.pause_kind in ("usuario", "critico"):
+                if not self.progress_guard.confirmed:
+                    return False
+            if self.state != State.PAUSADO or self.pause_kind != kind:
+                self._pause(kind, self.progress_guard.reason)
             return False
         if self.state == State.PAUSADO:
             # condição de recuperação definida: somente pausa por percepção, após N leituras boas
@@ -346,6 +361,12 @@ class Controller:
         if not health.is_ok(*groups):
             self._pause("percepcao", f"leitura inconsistente: {health.why(*groups)}")
             return False
+        end = self._session_end_reason()
+        if end:
+            ctx.bb.end_reason = ctx.bb.end_reason or end
+            # Finaliza transações em curso e restaura treinos pelos respectivos handlers.
+            if self.state in (State.IR_PARA_CACA, State.RECUPERAR):
+                self._go(State.DESCANSAR, ctx.bb.end_reason)
         # emergência (com histerese)
         hp = ctx.hp_pct()
         v = p.vitals
@@ -434,7 +455,7 @@ class Controller:
                      + (f" (retorno: {ctx.bb.return_reason})" if ctx.bb.return_reason else ""))
             return
         if in_hunt:
-            self._go(State.CACAR, "nenhuma tarefa de cidade possível; retornando à caça")
+            self._leave_hunt(ctx.bb.return_reason or "recursos insuficientes")
             return
         if self.rest.needs_recovery():
             self._go(State.RECUPERAR, "vida/mana abaixo do mínimo")
@@ -488,8 +509,8 @@ class Controller:
             return
         task = self._needs_town()
         if task is None:
-            task = State.REABASTECER if any(r.buy for r in self.bundle.profile.supplies.values()) \
-                else State.DESCANSAR
+            ctx.bb.end_reason = f"retorno sem tarefa de cidade viável: {reason}"
+            task = State.DESCANSAR
         self._go(task, f"retorno: {reason}")
 
     def _h_cacar(self) -> None:
@@ -502,7 +523,7 @@ class Controller:
         if end:
             ctx.bb.end_reason = end
         rr = self._return_reason()
-        if rr and not self.combat.has_targets(defensive=True):
+        if rr:
             self._leave_hunt(rr)
             return
         cmds = self.combat.propose(defensive=bool(rr))
@@ -528,6 +549,13 @@ class Controller:
     def _h_coletar(self) -> None:
         ctx = self.ctx
         self.looting.observe()
+        end = self._session_end_reason()
+        if end:
+            ctx.bb.end_reason = end
+        rr = self._return_reason()
+        if rr:
+            self._leave_hunt(rr)
+            return
         if self.combat.has_targets(defensive=True):
             self._go(State.CACAR, "atacado durante a coleta; loot fica na fila")
             return
@@ -542,7 +570,9 @@ class Controller:
 
     def _town_task(self, factory, name: str) -> None:
         ctx = self.ctx
-        self._propose_all(self.combat.propose(defensive=True))
+        # A retirada não pode ser preterida indefinidamente por novos atacantes.
+        if not ctx.in_hunt_area() and not ctx.bb.return_reason and not ctx.bb.end_reason:
+            self._propose_all(self.combat.propose(defensive=True))
         runner = self._run_proc(factory, name)
         if not runner.done:
             self.reason = f"executando {name}"
@@ -626,7 +656,6 @@ class Controller:
             return
         task = advanced.task if advanced else None
         if (task and task.method == "offline") or (not advanced and p.training.mode == "offline"):
-            ctx.bb.flags["expected_offline"] = True
             runner = self._run_proc(lambda: self.training.offline_proc(), "treino_offline")
             if runner.done and runner.failed:
                 ctx.bb.flags.pop("expected_offline", None)
@@ -659,10 +688,8 @@ class Controller:
 
     def _h_descansar(self) -> None:
         ctx = self.ctx
-        self._propose_all(self.combat.propose(defensive=True))
         if ctx.bb.end_reason is None:
             ctx.bb.end_reason = "descanso solicitado"
-        ctx.bb.flags["expected_offline"] = True
         runner = self._run_proc(lambda: self.rest.end_session_proc(), "descansar")
         if runner.done:
             if runner.failed:
@@ -677,28 +704,31 @@ class Controller:
         hp = ctx.hp_pct()
         risk = self.combat.assess()
         hp_ok = hp is not None and hp >= v.hp_emergency_pct + v.emergency_exit_margin_pct
-        if hp_ok and not self.too_many and not risk.avoid and not self.planner.decision.get("retreat"):
+        fleeing = self.proc is not None and self.proc.name == "fuga"
+        if not fleeing and hp_ok and not self.too_many and not risk.avoid and not self.planner.decision.get("retreat"):
             nxt = self.prev_hunt_state
             if nxt in (State.EMERGENCIA, State.PAUSADO, State.ENCERRADO):
                 nxt = State.PREPARAR
-            if ctx.snap.in_protection_zone.value and self.proc is not None and self.proc.name == "fuga":
-                nxt = State.RECUPERAR
             self._go(nxt, f"emergência resolvida (vida {hp:.0f}%, {risk.near} inimigos perto)")
             return
-        flee = (self.too_many or risk.avoid or self.planner.decision.get("retreat")) \
+        flee = ((hp is not None and hp <= v.hp_emergency_pct) or self.too_many or risk.avoid
+                or self.planner.decision.get("retreat")) \
             and p.emergency.flee_to_town and ctx.in_hunt_area()
         if p.emergency.escape_hotkey and not ctx.bb.flags.get("escape_used"):
             ctx.bb.flags["escape_used"] = True
             self.arbiter.propose(Command(Kind.PRESS_KEY, Priority.EMERGENCY, "emergencia",
                                          "ação de fuga configurada",
                                          payload={"key": p.emergency.escape_hotkey}))
-        if flee or (self.proc is not None and self.proc.name == "fuga" and not self.proc.done):
+        if flee or fleeing:
             runner = self._run_proc(lambda: follow_route(ctx, self.bundle.routes["to_town"], "fuga",
                                                          Priority.EMERGENCY), "fuga")
             self.reason = f"fugindo pela rota conhecida ({self.emergency_cause})"
             if runner.done:
                 if runner.failed:
                     self._pause("critico", f"fuga falhou: {runner.failed.reason}")
+                    return
+                if not ctx.usable(ctx.snap.in_protection_zone) or not ctx.snap.in_protection_zone.value:
+                    self._pause("critico", "rota de fuga terminou sem zona segura confirmada")
                     return
                 self.hunt_runner = None
                 ctx.bb.return_reason = f"fuga: {self.emergency_cause}"
@@ -736,6 +766,7 @@ class Controller:
             "loot": dict(self.looting.picked),
             "abates": self.looting.kills,
             "gasto_sessao": ctx.bb.spent_session,
+            "protecao_progresso": self.progress_guard.status(),
             "planejamento": dict(self.planner.decision),
             "diagnosticos": list(self.diagnostics.recent),
             "aprendizado": self.planner.suggestions(),

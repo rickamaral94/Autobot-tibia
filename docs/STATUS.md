@@ -6,6 +6,9 @@ oficial Linux: instalação, abertura, menus por interação assistida, captura 
 menu inicial, sem login. Não valida cura, combate, loot, comércio ou treino durante o jogo.
 Veja [TESTE-OFICIAL-LINUX.md](TESTE-OFICIAL-LINUX.md).
 
+A revisão **0.3.3** acrescenta correções para sessões prolongadas e proteção por queda
+observada de XP/nível. Resultados e lacunas: [AUTONOMIA-RODADA-2.md](AUTONOMIA-RODADA-2.md).
+
 ## Etapas
 
 | Etapa | Situação |
