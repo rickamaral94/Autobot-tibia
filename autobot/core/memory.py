@@ -12,6 +12,10 @@ from pathlib import Path
 
 def profile_scope(bundle, mode: str) -> str:
     data = {"mode": mode, "profile": bundle.profile.model_dump(), "server": bundle.server.model_dump()}
+    # Mantém a identidade da 0.3.3; preferências de logs não invalidam dados do personagem.
+    for field in ("adaptive_attacks", "message_history_limit", "log_retention_events", "log_rotate_bytes",
+                  "log_backups", "feedback_interval_s", "feedback_history_limit", "recent_consumption_window_s"):
+        data["profile"]["autonomy"].pop(field, None)
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:24]
 
 
@@ -31,6 +35,9 @@ class SessionMemory:
                     PRIMARY KEY(scope, category, name));
                 CREATE TABLE IF NOT EXISTS incidents (
                     id INTEGER PRIMARY KEY, session TEXT, scope TEXT, created REAL, payload TEXT);
+                CREATE TABLE IF NOT EXISTS reviews (
+                    id INTEGER PRIMARY KEY, session TEXT, scope TEXT, created REAL, payload TEXT);
+                CREATE INDEX IF NOT EXISTS reviews_scope_id ON reviews(scope, id);
             """)
             self.db.execute("INSERT INTO sessions VALUES (?,?,?,?,?)",
                             (self.session, scope, time.time(), None, None))
@@ -68,6 +75,23 @@ class SessionMemory:
         with self.lock, self.db:
             self.db.execute("UPDATE sessions SET ended=?,summary=? WHERE id=? AND ended IS NULL",
                             (time.time(), json.dumps(summary, default=str), self.session))
+
+    def review(self, payload, limit=2000):
+        from .eventlog import redact
+        created = time.time()
+        payload = dict(payload, session=self.session, created=created)
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO reviews(session,scope,created,payload) VALUES (?,?,?,?)",
+                (self.session, self.scope, created, json.dumps(redact(payload), default=str)))
+            self.db.execute("DELETE FROM reviews WHERE scope=? AND id NOT IN "
+                "(SELECT id FROM reviews WHERE scope=? ORDER BY id DESC LIMIT ?)",
+                (self.scope, self.scope, limit))
+
+    def recent_reviews(self, limit=30):
+        with self.lock:
+            rows = self.db.execute("SELECT payload FROM reviews WHERE scope=? ORDER BY id DESC LIMIT ?",
+                (self.scope, max(1, min(1000, limit)))).fetchall()
+        return [json.loads(row[0]) for row in rows]
 
     def close(self):
         with self.lock:

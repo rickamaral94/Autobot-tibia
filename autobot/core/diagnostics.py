@@ -45,6 +45,8 @@ class Diagnostics:
             if outcome not in (Outcome.FAILED, Outcome.ERROR, Outcome.UNSUPPORTED, Outcome.BLOCKED_FOCUS):
                 continue
             now, key = self.ctx.now(), (cmd.dedup_key(), outcome)
+            if len(self._seen) > 1000:
+                self._seen = {k: t for k, t in self._seen.items() if now - t < 300}
             if now - self._seen.get(key, -1e9) < 5:
                 continue
             self._seen[key] = now

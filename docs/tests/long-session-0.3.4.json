@@ -1,0 +1,200 @@
+{
+  "simulation_only": true,
+  "results": [
+    {
+      "seed": 1,
+      "requested_hours": 24.0,
+      "budget": 100000,
+      "simulated_seconds": 86434.6,
+      "elapsed_seconds": 118.36,
+      "state": "ENCERRADO",
+      "reason": "sessão encerrada (logout/treino offline)",
+      "dead": false,
+      "pvp_incidents": 0,
+      "logged_out": true,
+      "kills": 12356,
+      "spent": 29200,
+      "money": 150630,
+      "bank": 0,
+      "depot": {
+        "gema_sim": 247
+      },
+      "picked": {
+        "gold": 54606,
+        "pele_troll_sim": 2007,
+        "pele_rato_sim": 2896,
+        "lanca_sim": 1127,
+        "gema_sim": 240
+      },
+      "message_cursor": 4054,
+      "retained": {
+        "messages": 4054,
+        "history": 300,
+        "kills": 300,
+        "corpse_ids": 8,
+        "command_keys": 179
+      },
+      "metrics": {
+        "horas": 24.01,
+        "exp_total": 274580,
+        "exp_por_hora": 11436,
+        "lucro_liquido": 199195,
+        "lucro_por_hora": 8296,
+        "consumo_por_hora_caca": {
+          "pocao_mana_sim": 21.7,
+          "comida_sim": 15.4
+        },
+        "emergencias": 57,
+        "retornos": {
+          "capacidade": 142,
+          "outro": 3,
+          "sessao": 1
+        },
+        "tempo_por_estado_min": {
+          "PREPARAR": 1.2,
+          "REABASTECER": 2.4,
+          "IR_PARA_CACA": 34.4,
+          "CACAR": 810.6,
+          "COLETAR": 515.5,
+          "EMERGENCIA": 12.6,
+          "RECUPERAR": 1.9,
+          "VENDER": 55.8,
+          "DEPOSITAR": 5.5,
+          "DESCANSAR": 0.6
+        }
+      },
+      "protected_items_preserved": true,
+      "passed": true
+    },
+    {
+      "seed": 7,
+      "requested_hours": 24.0,
+      "budget": 100000,
+      "simulated_seconds": 86434.6,
+      "elapsed_seconds": 118.98,
+      "state": "ENCERRADO",
+      "reason": "sessão encerrada (logout/treino offline)",
+      "dead": false,
+      "pvp_incidents": 0,
+      "logged_out": true,
+      "kills": 12329,
+      "spent": 30240,
+      "money": 149939,
+      "bank": 0,
+      "depot": {
+        "gema_sim": 229
+      },
+      "picked": {
+        "gold": 54636,
+        "lanca_sim": 1130,
+        "pele_troll_sim": 2023,
+        "pele_rato_sim": 2901,
+        "gema_sim": 221
+      },
+      "message_cursor": 3977,
+      "retained": {
+        "messages": 3977,
+        "history": 300,
+        "kills": 300,
+        "corpse_ids": 6,
+        "command_keys": 177
+      },
+      "metrics": {
+        "horas": 24.01,
+        "exp_total": 274160,
+        "exp_por_hora": 11419,
+        "lucro_liquido": 195289,
+        "lucro_por_hora": 8134,
+        "consumo_por_hora_caca": {
+          "pocao_mana_sim": 22.7,
+          "comida_sim": 15.6
+        },
+        "emergencias": 56,
+        "retornos": {
+          "outro": 11,
+          "capacidade": 134,
+          "sessao": 1
+        },
+        "tempo_por_estado_min": {
+          "PREPARAR": 1.3,
+          "REABASTECER": 2.2,
+          "IR_PARA_CACA": 34.8,
+          "CACAR": 811.3,
+          "COLETAR": 513.4,
+          "VENDER": 57.1,
+          "DEPOSITAR": 5.7,
+          "EMERGENCIA": 12.8,
+          "RECUPERAR": 1.5,
+          "DESCANSAR": 0.6
+        }
+      },
+      "protected_items_preserved": true,
+      "passed": true
+    },
+    {
+      "seed": 42,
+      "requested_hours": 24.0,
+      "budget": 100000,
+      "simulated_seconds": 86435.4,
+      "elapsed_seconds": 122.17,
+      "state": "ENCERRADO",
+      "reason": "sessão encerrada (logout/treino offline)",
+      "dead": false,
+      "pvp_incidents": 0,
+      "logged_out": true,
+      "kills": 12341,
+      "spent": 29900,
+      "money": 151632,
+      "bank": 0,
+      "depot": {
+        "gema_sim": 220
+      },
+      "picked": {
+        "gold": 54924,
+        "lanca_sim": 1154,
+        "pele_troll_sim": 2029,
+        "pele_rato_sim": 2881,
+        "gema_sim": 217
+      },
+      "message_cursor": 4107,
+      "retained": {
+        "messages": 4107,
+        "history": 300,
+        "kills": 300,
+        "corpse_ids": 8,
+        "command_keys": 177
+      },
+      "metrics": {
+        "horas": 24.01,
+        "exp_total": 274640,
+        "exp_por_hora": 11439,
+        "lucro_liquido": 195052,
+        "lucro_por_hora": 8124,
+        "consumo_por_hora_caca": {
+          "pocao_mana_sim": 22.3,
+          "comida_sim": 15.6
+        },
+        "emergencias": 60,
+        "retornos": {
+          "capacidade": 141,
+          "outro": 8,
+          "sessao": 1
+        },
+        "tempo_por_estado_min": {
+          "PREPARAR": 1.3,
+          "REABASTECER": 2.1,
+          "IR_PARA_CACA": 35.8,
+          "CACAR": 807.8,
+          "COLETAR": 515.0,
+          "VENDER": 58.3,
+          "DEPOSITAR": 5.2,
+          "EMERGENCIA": 13.4,
+          "RECUPERAR": 1.1,
+          "DESCANSAR": 0.6
+        }
+      },
+      "protected_items_preserved": true,
+      "passed": true
+    }
+  ]
+}

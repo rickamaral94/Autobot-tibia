@@ -51,7 +51,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
     <button data-t="skills">Treino de skills</button>
     <button data-t="rotas">Rotas</button>
     <button data-t="calib">Calibração</button>
-    <button data-t="registro">Registro</button>
+    <button data-t="registro">Logs e aprendizado</button>
   </nav>
   <span style="flex:1"></span>
   <button class="btn bad" id="bEmerg" title="Para imediatamente e desativa o envio de comandos">EMERGÊNCIA</button>
@@ -220,10 +220,28 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
 
 <!-- ================= REGISTRO ================= -->
 <section id="t-registro" class="hide">
+  <div class="grid" style="margin-bottom:12px">
+    <div class="card"><h2>Retroalimentação</h2><div id="learningInfo" class="small">aguardando dados</div>
+      <p class="small mut">Confirmações medem o efeito observado da ação. Não são uma medição de DPS.</p>
+      <button class="btn" id="learningExport">Exportar aprendizado (JSON)</button>
+    </div>
+    <div class="card"><h2>Ações observadas</h2><div class="scroll"><table id="learningActions"></table></div></div>
+  </div>
+  <div class="card" style="margin-bottom:12px"><h2>Eficiência por janela</h2>
+    <p class="small mut">XP/h e patrimônio estimado dependem de leituras confiáveis. Resultados do simulador são fictícios.</p>
+    <div class="scroll"><table id="learningWindows"></table></div>
+  </div>
   <div class="card">
     <h2>Histórico de ações e eventos</h2>
-    <div class="row"><select id="lcat"><option value="">todas</option><option>comando</option><option>estado</option><option>alerta</option><option>resultado</option><option>observacao</option><option>comercio</option><option>loot</option><option>navegacao</option><option>decisao</option><option>config</option></select>
-    <button class="btn" id="lRef">Atualizar</button><label><input type="checkbox" id="lAuto" checked> atualizar automaticamente</label></div>
+    <div class="row"><select id="lcat" aria-label="Categoria"><option value="">todas as categorias</option><option>mensagem</option><option>aprendizado</option><option>diagnostico</option><option>comando</option><option>estado</option><option>alerta</option><option>resultado</option><option>observacao</option><option>comercio</option><option>loot</option><option>navegacao</option><option>decisao</option><option>config</option></select>
+    <select id="llevel" aria-label="Nível"><option value="">todos os níveis</option><option>debug</option><option>info</option><option>aviso</option><option>alerta</option><option>critico</option></select>
+    <input id="ltext" placeholder="Buscar texto" maxlength="500" aria-label="Buscar nos logs">
+    <select id="llimit" aria-label="Eventos por página"><option>200</option><option selected>500</option><option>1000</option></select>
+    <label><input type="checkbox" id="lSession"> somente sessão atual</label>
+    <button class="btn" id="lRef">Buscar / mais recentes</button><button class="btn" id="lOlder">Mais antigos</button>
+    <button class="btn" id="lExport">Exportar página (JSON)</button>
+    <label><input type="checkbox" id="lAuto" checked> atualizar automaticamente</label></div>
+    <p id="logInfo" class="small mut"></p><div id="logError"></div>
     <div class="scroll" style="max-height:70vh"><table id="ltab"></table></div>
   </div>
 </section>
@@ -500,12 +518,47 @@ $("#cTpl").onclick = async () => { if (!syncFromText()) return; const f = $("#cF
   try { await api("/api/calibration/template", {region: c.region, file: c.file}); msg($("#cmsg"), "Template salvo: " + c.file, true); } catch (e) { msg($("#cmsg"), e.message); } };
 
 // ---------------- registro
-async function loadLog() {
-  const rows = await api("/api/log?n=400&cat=" + encodeURIComponent($("#lcat").value));
-  $("#ltab").innerHTML = "<tr><th>t</th><th>categoria</th><th>nível</th><th>mensagem</th></tr>" + rows.slice().reverse().map(r => `<tr><td>${r.t}</td><td>${r.cat}</td><td>${r.level}</td><td>${esc(r.msg)}</td></tr>`).join("");
+let logBefore=null,logNext=null,logRequest=0;
+function logParams(before=logBefore){
+  const p=new URLSearchParams({limit:$("#llimit").value,cat:$("#lcat").value,
+    level:$("#llevel").value,text:$("#ltext").value,session:$("#lSession").checked?"current":"all"});
+  if(before!=null)p.set("before",before);return p;
 }
-$("#lRef").onclick = loadLog; $("#lcat").onchange = loadLog;
-setInterval(() => { if (tab === "registro" && $("#lAuto").checked) loadLog(); }, 2000);
+function downloadJson(data,name){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function loadLearning(){
+  const r=await api("/api/learning");
+  $("#learningInfo").innerHTML=`<p>${esc(r.profile)} · ${esc(r.mode==="sim"?"Simulador":"Cliente real")}</p>`+
+    `<p>Aprendizado de ataques: ${r.adaptive_attacks?"ativo":"desativado"}; mínimo de ${r.min_samples} resultados por ação.</p>`+
+    `<p>Histórico de mensagens: até ${r.message_history_limit}.</p><p>${esc(r.limits)}</p>`;
+  $("#learningActions").innerHTML="<tr><th>Ação</th><th>Resultados</th><th>Confirmados</th><th>Tempo médio</th><th>Ajuste</th></tr>"+
+    (r.actions||[]).map(a=>`<tr><td>${esc(a.action)}</td><td>${a.samples}</td><td>${a.confirmation_pct}%</td><td>${a.mean_confirmation_s}s</td><td>${a.attack_bonus}</td></tr>`).join("")+
+    `<tr><td colspan="5">Envios sem verificação: ${Object.values(r.unverified||{}).reduce((a,b)=>a+b,0)}. Não contam como sucesso.</td></tr>`;
+  $("#learningWindows").innerHTML="<tr><th>t</th><th>Estado</th><th>XP/h</th><th>Patrimônio/h estimado</th><th>Emergências</th><th>Revisão</th></tr>"+
+    (r.reviews||[]).map(w=>`<tr><td>${w.t}s${w.session&&w.session!==r.session?"<br>Sessão anterior":""}</td><td>${esc(w.state)}</td><td>${w.xp_per_hour??"?"}</td><td>${w.estimated_profit_per_hour??"?"}</td><td>${w.emergencies??"?"}</td><td>${esc((w.recommendations||[]).join(" ")||"Sem alerta nesta janela")}</td></tr>`).join("");
+}
+async function loadLog(before=null) {
+  const request=++logRequest;
+  try{
+    const page=await api("/api/logs?"+logParams(before));if(request!==logRequest)return;
+    logBefore=before;logNext=page.next_before;$("#lOlder").disabled=logNext==null;
+    $("#logInfo").textContent=`${page.events.length} eventos nesta página · ${page.stored} retidos no contexto · limite ${page.retention} · ${page.persistent?"histórico persistente":"memória desta execução"}`;
+    $("#logError").replaceChildren();
+    $("#ltab").innerHTML="<tr><th>Data / t</th><th>Categoria</th><th>Nível</th><th>Mensagem e dados</th></tr>"+
+      page.events.map(r=>`<tr><td>${esc(new Date(r.created*1000).toLocaleString())}<br>${r.t}s</td><td>${esc(r.cat)}</td><td>${esc(r.level)}</td><td>${esc(r.msg)}${r.data?`<details><summary>Dados</summary><pre>${esc(JSON.stringify(r.data,null,2))}</pre></details>`:""}</td></tr>`).join("");
+    await loadLearning();
+  }catch(e){msg($("#logError"),e.message);}
+}
+$("#lRef").onclick=()=>loadLog();
+for(const id of ["lcat","llevel","llimit","lSession"])$("#"+id).onchange=()=>loadLog();
+$("#ltext").onkeydown=e=>{if(e.key==="Enter")loadLog();};
+$("#lOlder").onclick=()=>{if(logNext!=null){$("#lAuto").checked=false;loadLog(logNext);}};
+$("#lAuto").onchange=()=>{if($("#lAuto").checked)loadLog();};
+$("#lExport").onclick=async()=>{try{downloadJson(await api("/api/logs/export?"+logParams()),"autobot-logs-pagina.json");}catch(e){msg($("#logError"),e.message);}};
+$("#learningExport").onclick=async()=>{try{downloadJson(await api("/api/learning/export"),"autobot-aprendizado.json");}catch(e){msg($("#logError"),e.message);}};
+setInterval(()=>{if(tab==="registro"&&$("#lAuto").checked)loadLog();},2000);
 // ---------------- equipamentos / fila de skills
 let equipmentDraft=null,trainingDraft=null;
 async function loadEquipment(){

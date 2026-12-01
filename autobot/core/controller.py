@@ -27,6 +27,7 @@ from .context import Ctx
 from .eventlog import EventLog
 from .memory import SessionMemory
 from .diagnostics import Diagnostics
+from .feedback import Feedback
 from .proc import ProcRunner
 from .progress import ProgressGuard
 from .types import Clock, Connection
@@ -90,6 +91,8 @@ class Controller:
         self.planner = Planner(self.ctx, self.memory)
         self.ctx.planner = self.planner
         self.diagnostics = Diagnostics(self.ctx, self.memory)
+        self.feedback = Feedback(self.ctx, self.memory)
+        self.ctx.feedback = self.feedback
         self.state = State.PAUSADO
         self.state_since = clock.now()
         self.reason = "aguardando início"
@@ -184,6 +187,7 @@ class Controller:
                 self.ctx.bb.flags.pop("escape_used", None)
             if new == State.ENCERRADO:
                 self.planner.flush()
+                self.feedback.flush()
                 self.memory.finish({"reason": reason, "metrics": self.metrics.per_hour()})
         self.reason = reason
 
@@ -293,11 +297,11 @@ class Controller:
             for m in snap.messages.value:
                 self.log.emit(now, "mensagem", m, level="debug")
         if self.state == State.ENCERRADO:
-            self.arbiter.step(snap)
+            self._execute(snap)
             return
         self.metrics.update(self.state.value)
         if not self._global_guards():
-            self.arbiter.step(snap)
+            self._execute(snap)
             return
         # reflexo de cura (todos os estados ativos)
         self._propose_all(self.healing.propose())
@@ -310,12 +314,18 @@ class Controller:
         self._check_state_timeout()
         if self.state in (State.PAUSADO, State.ENCERRADO):
             self.arbiter.discard_proposals()
-        results = self.arbiter.step(snap)
-        self.diagnostics.observe(results, observe=self.observe)
+        results = self._execute(snap)
         sent = [c.describe() for c, o in results if o.value in ("enviado", "observacao")]
         if sent:
             self.last_decision = {"t": round(now, 2), "estado": self.state.value,
                                   "motivo": self.reason, "comandos": sent}
+
+    def _execute(self, snap):
+        self.ctx.bb.flags["state"] = self.state.value
+        results = self.arbiter.step(snap)
+        self.diagnostics.observe(results, observe=self.observe)
+        self.feedback.observe(results, observe=self.observe)
+        return results
 
     def _global_guards(self) -> bool:
         """Retorna False se o tick deve parar aqui (sem propostas)."""

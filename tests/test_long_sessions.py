@@ -20,6 +20,7 @@ def refresh(h):
 @pytest.mark.parametrize("old_count", [299, 300, 900])
 def test_npc_dialogue_after_history_rollover(old_count):
     h = make_harness(start=False)
+    h.bundle.profile.autonomy.message_history_limit = 300
     h.ctrl.ctx.record_messages(["mensagem antiga"] * old_count)
     h.start()
     assert run_until_state(h, "CACAR", 180), h.ctrl.reason
@@ -30,6 +31,7 @@ def test_npc_dialogue_after_history_rollover(old_count):
 
 def test_expired_npc_cursor_aborts_without_repeating_transaction():
     h = make_harness(start=False)
+    h.bundle.profile.autonomy.message_history_limit = 300
     refresh(h)
     runner = ProcRunner(npc_say(h.ctrl.ctx, "deposit all", transaction=True), "banco")
     cmd = runner.tick()

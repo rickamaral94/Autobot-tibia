@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autobot"
-version = "0.3.3"
+version = "0.3.4"
 description = "Robô modular com simulador, máquina de estados e painel local"
 requires-python = ">=3.10"
 dependencies = ["pydantic>=2.5", "PyYAML>=6", "numpy>=1.24", "Pillow>=10"]
@@ -12,6 +12,7 @@ dependencies = ["pydantic>=2.5", "PyYAML>=6", "numpy>=1.24", "Pillow>=10"]
 [project.optional-dependencies]
 real = ["mss>=9", "pynput>=1.7"]
 dev = ["pytest>=8"]
+ui = ["playwright>=1.40"]
 
 [project.scripts]
 autobot = "autobot.__main__:main"

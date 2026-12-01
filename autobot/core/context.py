@@ -49,7 +49,7 @@ class Ctx:
     def record_messages(self, messages) -> None:
         batch = [(self.now(), m) for m in messages]
         self.message_cursor += len(batch)
-        self.messages = (self.messages + batch)[-300:]
+        self.messages = (self.messages + batch)[-self.profile.autonomy.message_history_limit:]
 
     def messages_since(self, cursor: int) -> list:
         oldest = self.message_cursor - len(self.messages)

@@ -44,7 +44,8 @@ def validate(hours, seed, budget):
         and w.stats.pvp_incidents == 0 and w.t >= hours * 3600 and w.stats.kills > 0
         and ctrl.ctx.bb.spent_session <= budget and result["protected_items_preserved"]
         and not ctrl.progress_guard.confirmed and bool(w.depot)
-        and all(result["retained"][k] <= 300 for k in ("messages", "history", "kills")))
+        and result["retained"]["messages"] <= h.bundle.profile.autonomy.message_history_limit
+        and all(result["retained"][k] <= 300 for k in ("history", "kills")))
     return result
 
 

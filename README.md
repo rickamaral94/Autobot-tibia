@@ -25,6 +25,12 @@ XP/nível e exige retomada manual após confirmação. Inclui ensaio reproduzív
 prolongadas; não garante ausência de morte ou perda de XP no jogo real.
 Veja [a nova avaliação de autonomia](docs/AUTONOMIA-RODADA-2.md).
 
+**Versão 0.3.4:** até 10 mil mensagens no histórico ativo (configurável até 100 mil),
+logs persistentes pesquisáveis e a aba **Logs e aprendizado**, com filtros, paginação,
+exportação e janelas de eficiência. A retroalimentação usa resultados observados para
+ordenar ataques elegíveis do mesmo tipo e antecipar o retorno se o consumo aumentar.
+Não altera cura, orçamento ou limites de risco. Veja [LOGS-APRENDIZADO.md](docs/LOGS-APRENDIZADO.md).
+
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.
 Detalhes e limites: [AUTONOMIA.md](docs/AUTONOMIA.md) e [CLIENTE-CALIBRADO.md](docs/CLIENTE-CALIBRADO.md).
