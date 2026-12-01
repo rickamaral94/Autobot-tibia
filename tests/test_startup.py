@@ -218,3 +218,21 @@ def test_same_snapshot_cannot_count_as_multiple_fresh_frames(system):
         setattr(fixed,name,Obs(observation.value,1,16))
     for t in (16,16.1,16.2):tick(system,t)
     assert not ctrl.started and not backend.sent
+
+
+def test_emergency_during_enable_cannot_rearm_the_session(system,monkeypatch):
+    import threading
+    ctrl,_,_,backend=system
+    ctrl.arm_start()
+    tick(system,8,True,True);tick(system,8.1)
+    original=ctrl.arbiter.enable
+    def interrupted_enable():
+        original()
+        worker=threading.Thread(target=lambda:ctrl.emergency_stop('corrida durante início'))
+        worker.start();worker.join(1)
+        assert not worker.is_alive()
+    monkeypatch.setattr(ctrl.arbiter,'enable',interrupted_enable)
+    tick(system,8.2)
+    assert not ctrl.started and not ctrl.arbiter.enabled and not backend.sent
+    tick(system,8.3)
+    assert ctrl.state==State.ENCERRADO and ctrl.startup is None

@@ -166,6 +166,8 @@ class Controller:
 
     def _tick_startup(self, snap, health, now):
         seq = self.startup
+        if seq is None or self._stop_requested:
+            return
         self.arbiter.discard_proposals()
         # Nenhum handler/árbitro executa enquanto a preparação está ativa.
         if not self.arbiter.enabled or self.arbiter.latched_reason:
@@ -197,12 +199,25 @@ class Controller:
             required = max(3,self.bundle.profile.safety.perception_recover_frames)
             seq.note = f"Leitura confirmada: {seq.good_frames}/{required}. O início será automático."
             if seq.good_frames >= required:
+                if self.startup is not seq or self._stop_requested or not self.arbiter.enabled:
+                    return
                 execute = seq.execute
                 self._go(State.PAUSADO,'Preparação concluída; iniciando a sessão configurada.')
                 self.set_observe(not execute)
                 self.start()
                 return
         self.reason = seq.note
+
+    def _enable_execution(self):
+        # Emergência sinaliza fora do lock do controlador; não permita que enable()
+        # limpe esse cancelamento quando a parada acontece durante a preparação.
+        if self._stop_requested:
+            return False
+        self.arbiter.enable()
+        if self._stop_requested:
+            self.arbiter.disable(self._stop_requested)
+            return False
+        return True
 
     @serialized
     def start(self) -> None:
@@ -214,7 +229,8 @@ class Controller:
             if self.state == State.PAUSADO:
                 self.resume()
             return
-        self.arbiter.enable()
+        if not self._enable_execution():
+            return
         self.started = True
         self.progress_guard = ProgressGuard(self.ctx)
         self.ctx.session_start = self.clock.now()
@@ -249,7 +265,8 @@ class Controller:
             # A retomada manual reconhece o novo patamar; nunca há retomada automática da perda.
             if self.progress_guard.confirmed:
                 self.progress_guard = ProgressGuard(self.ctx)
-            self.arbiter.enable()
+            if not self._enable_execution():
+                return
             self._go(State.PREPARAR, "retomado pelo usuário")
 
     @serialized
