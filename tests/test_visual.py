@@ -101,10 +101,10 @@ def test_late_model_response_after_cancel_cannot_click_or_start_concurrent_worke
 
 
 def test_stale_model_output_is_discarded_without_click(tmp_path):
-    c=FakeClient()
-    def decide(*args):time.sleep(.005);return plan()
-    c.decide=decide
-    s,d,_=service(tmp_path,c,max_age_s=.001)
+    class OldFrame(FakeDesktop):
+        def capture(self):
+            frame=super().capture();frame.captured_at-=5;return frame
+    s,d,_=service(tmp_path,desktop=OldFrame(),max_age_s=1)
     s.start('Mover');report,_=finish(s)
     assert not d.clicks and report['result']=='not_confirmed'
     assert sum(e['kind']=='discarded' for e in report['events'])==6
