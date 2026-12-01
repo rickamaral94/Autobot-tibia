@@ -80,6 +80,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <h2>Vida e mana</h2>
       <div class="small">Vida</div><div class="bar"><i id="hpb" style="background:var(--hp)"></i><span id="hpt"></span></div>
       <div class="small" style="margin-top:6px">Mana</div><div class="bar"><i id="mpb" style="background:var(--mp)"></i><span id="mpt"></span></div>
+      <p id="autoCalibrationInfo" class="small mut"></p>
       <h2 style="margin-top:12px">Confiança da leitura</h2>
       <div id="perc" class="row"></div>
       <div id="percwhy" class="small mut"></div>
@@ -98,7 +99,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
   <div class="grid" style="margin-top:12px">
     <div class="card"><h2>Planejamento</h2><div id="planejamento" class="small mut">aguardando observações</div><h2>Proteção de progresso</h2><div id="progresso" class="small mut">aguardando leituras de XP e nível</div></div>
     <div class="card"><h2>Diagnóstico e recuperação</h2><div id="diagnosticos" class="small mut">nenhuma falha recente</div><h2>Ações configuradas</h2><div id="capacidades" class="small"></div></div>
-    <div class="card hide" id="setupHelp"><h2>Configurar a leitura do jogo</h2><p>Abra Calibração, capture o jogo e defina a âncora da interface, as barras e suas cores. Preencha vida e mana máximas no perfil. Depois de salvar, clique em Reiniciar.</p><p class="small mut">Mantenha o modo observação durante a conferência. O perfil inicial está em manutenção e ainda não tem regras de cura/ataque configuradas.</p></div>
+    <div class="card hide" id="setupHelp"><h2>Configurar a leitura do jogo</h2><p>Deixe o Tibia em primeiro plano para reconhecer as barras automaticamente. A aba Calibração também reconhece uma captura ou imagem de referência. Preencha vida e mana máximas no perfil. Depois de salvar, clique em Reiniciar.</p><p class="small mut">Mantenha o modo observação durante a conferência. O perfil inicial está em manutenção e ainda não tem regras de cura/ataque configuradas.</p></div>
     <div class="card"><h2>Saúde da sessão</h2><div id="sessionHealth" class="small mut">aguardando amostras</div></div>
   </div>
   <div class="grid" style="margin-top:12px">
@@ -228,6 +229,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
     <p class="small mut">Base de referência: Tibia oficial. OTs podem reutilizar os controles e ajustar o layout, as hotkeys e as regras do servidor. A calibração continua específica para sua tela.</p>
     <div class="row">
       <button class="btn" id="cOfficial">Aplicar controles oficiais</button>
+      <button class="btn pri" id="cAuto">Reconhecer interface automaticamente</button>
       <button class="btn" id="cCap">Capturar em 5 segundos</button>
       <button class="btn hide" id="cCancel">Cancelar captura</button>
       <label class="btn">Carregar imagem<input type="file" id="cFile" accept="image/*" class="hide"></label>
@@ -237,7 +239,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <button class="btn" id="cTest">Testar leitura</button>
       <button class="btn pri" id="cSave">Salvar calibração</button>
     </div>
-    <p class="small mut">Fluxo: capture a tela com o cliente aberto → escolha o campo → arraste sobre a barra/área → para barras, troque para "amostrar cor" e clique na parte cheia → teste a leitura e confira os percentuais com o cliente. Âncora da interface: escolha um elemento que nunca muda e recorte como template.</p>
+    <p class="small mut">Ao abrir o cliente real, o bot tenta reconhecer as barras retangulares de vida e mana com o Tibia em primeiro plano. Capturar ou carregar uma imagem também reconhece regiões, cores e moldura automaticamente. Imagens importadas são referências; a execução depende da captura ao vivo. Os controles manuais permitem ajustar layouts que ainda não são reconhecidos.</p>
     <p class="small mut">Ao capturar, use Alt+Tab para deixar o Tibia em primeiro plano durante os 5 segundos. Depois volte ao painel. A contagem é executada no servidor mesmo com o navegador em segundo plano.</p>
     <div id="cmsg" role="status" aria-live="polite"></div><div id="cCaptureInfo" class="small"></div>
     <div id="cSteps" class="small"></div>
@@ -398,7 +400,9 @@ async function poll() {
     const d = $("#desativado"); d.classList.toggle("hide", !st.execucao_desativada); d.textContent = "Execução desativada: " + (st.execucao_desativada || "");
     $("#modo").textContent = `Modo: ${st.modo === "sim" ? "simulador" : "cliente real"} · perfil: ${st.perfil} · ${st.tempo_no_estado}s no estado` + (st.watchdog ? " · WATCHDOG DISPARADO" : "") + (st.erro_laco ? " · erro: " + st.erro_laco : "");
     const sn = st.snapshot || {};
-    bar("hp", st.vida_pct, sn.hp && sn.hp.confidence); bar("mp", st.mana_pct, sn.mana && sn.mana.confidence);
+    bar("hp", st.vida_pct ?? sn.extra?.hp_pct, sn.hp && sn.hp.confidence);
+    bar("mp", st.mana_pct ?? sn.extra?.mana_pct, sn.mana && sn.mana.confidence);
+    $('#autoCalibrationInfo').textContent=sn.extra?.auto_calibration||'';
     const pc = st.percepcao || {ok: {}, reasons: {}};
     $("#setupHelp").classList.toggle("hide", st.sem_resposta || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
     $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : "bad"}">${g}</span>`).join(" ");
@@ -588,7 +592,10 @@ async function loadImage(shouldApply=()=>true, imageId=null) {
   const blob = await api("/api/calibration/image"+(imageId?"?"+new URLSearchParams({id:imageId}):""));
   await new Promise((resolve,reject)=>{
     const img=new Image(),url=URL.createObjectURL(blob);
-    img.onload=()=>{try{if(!shouldApply()){resolve();return;}cimg=img;if(syncFromText()){calib.resolution=[img.width,img.height];syncToText();}drawCalib();resolve();}catch(e){reject(e);}finally{URL.revokeObjectURL(url);}};
+    img.onload=()=>{try{if(!shouldApply()){resolve();return;}cimg=img;if(syncFromText()){if(calib.resolution?.[0]!==img.width||calib.resolution?.[1]!==img.height){
+        calib={name:calib.name,client_preset:calib.client_preset,auto_detect:calib.auto_detect,
+          input:calib.input,resolution:[img.width,img.height]};
+      }syncToText();}drawCalib();resolve();}catch(e){reject(e);}finally{URL.revokeObjectURL(url);}};
     img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Não foi possível abrir a imagem capturada.'));};
     img.src=url;
   });
@@ -624,10 +631,23 @@ function sampleColor(x, y) {
   calib[f][key] = calib[f][key] || []; if (!calib[f][key].some(c => c.rgb.join() === [p[0], p[1], p[2]].join())) calib[f][key].push({rgb: [p[0], p[1], p[2]], tol: 40}); syncToText(); msg($("#cmsg"), `cor (${p[0]},${p[1]},${p[2]}) adicionada a ${f}.${key}`, true);
 }
 $("#cField").onchange = drawCalib;
-$("#cFile").onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = async () => { await api("/api/calibration/upload", {png_base64: rd.result}); loadImage(); }; rd.readAsDataURL(f); };
+async function autoCalibrate() {
+  if(!syncFromText())throw new Error('Texto da calibração não é JSON válido.');
+  const r=await api('/api/calibration/auto',{yaml:$('#cyaml').value});
+  calib=r.data;syncToText();drawCalib();
+  $('#cres').textContent=JSON.stringify(r,null,2);
+  msg($('#cmsg'),`Vida: ${r.percentages.hp.toFixed(1)}% · Mana: ${r.percentages.mana.toFixed(1)}%. `+
+    (r.reference_only?'Imagem de referência reconhecida. A captura ao vivo será validada separadamente. ':'Captura reconhecida. ')+
+    'Regiões, cores e moldura preenchidas. Salve para reutilizar; o modo real também calibra ao iniciar.',true);
+}
+$('#cAuto').onclick=()=>autoCalibrate().catch(e=>msg($('#cmsg'),e.message));
+$("#cFile").onchange = e => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = async () => {
+  try { await api("/api/calibration/upload", {png_base64: rd.result}); await loadImage(); await autoCalibrate(); }
+  catch(e){msg($('#cmsg'),e.message);}
+}; rd.readAsDataURL(f); };
 let captureId=null,captureTimer=null,capturePolling=false;
 function captureControls(busy){
-  for(const id of ['cCap','cFile','cTest','cSave','cTpl'])$('#'+id).disabled=busy;
+  for(const id of ['cCap','cFile','cTest','cSave','cTpl','cAuto'])$('#'+id).disabled=busy;
   $('#cCancel').classList.toggle('hide',!busy);
   if(!busy){$('#cCap').textContent='Capturar em 5 segundos';clearTimeout(captureTimer);}
 }
@@ -644,7 +664,7 @@ async function pollCapture(){
     }
     if(state.state==='ready'){
       await loadImage(()=>captureId===id,id);if(captureId!==id)return;
-      msg($('#cmsg'),'Captura concluída. Defina as regiões/cores e teste a leitura. Salvar não aplica ao robô até clicar em Reiniciar.',true);
+      try{await autoCalibrate();}catch(e){msg($('#cmsg'),'Captura concluída. '+e.message);}
       $('#cCaptureInfo').innerHTML=state.window_title?`<p>Janela na captura: <b>${esc(state.window_title)}</b></p>`+
         (/autobot.*painel|painel.*autobot/i.test(state.window_title)?'<p class="warn">A captura ainda mostra o painel. Repita a captura e use Alt+Tab para deixar o jogo em primeiro plano durante os 5 segundos.</p>':state.focus_matches===false?`<p class="warn">Se a imagem mostra o jogo, confira o título em Perfil e regras → safety.client_window_title. Título exato para o perfil:</p><code style="overflow-wrap:anywhere">${esc(state.exact_title_regex)}</code>`:''):
         '<p>Não foi possível confirmar o título da janela. Confira o foco e o título no perfil.</p>';

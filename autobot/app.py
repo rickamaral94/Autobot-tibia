@@ -126,17 +126,27 @@ class BotApp:
     def _build_real(self, bundle, log, memory=None) -> Controller:
         from .io.desktop import DesktopInput, FocusGuard, install_emergency_hotkey
         from .perception.calibration import Calibration
-        from .perception.screen import CompositePerception, FileStatePerception, ScreenPerception, mss_capture
+        from .perception.screen import CompositePerception, FileStatePerception, mss_capture
         if not self.calibration_path:
             raise ValueError("modo real exige --calibracao")
         clock = Clock()
         calib = Calibration.load(self.calibration_path)
-        sources = [ScreenPerception(calib, mss_capture(calib.capture_region), clock,
-                                    bundle.profile.vitals.hp_max, bundle.profile.vitals.mana_max)]
+        from .perception.autocalibration import AutoScreenPerception
+        from .config.client_presets import OFFICIAL_WINDOW_TITLE
+        if calib.client_preset == 'tibia_official' and bundle.profile.safety.client_window_title == r'(?i)^Tibia$':
+            bundle.profile.safety.client_window_title = OFFICIAL_WINDOW_TITLE
+        focus = FocusGuard(bundle.profile.safety.client_window_title)
+        # Perfis oficiais antigos também recebem a calibração inicial automática.
+        import yaml
+        if "auto_detect" not in yaml.safe_load(Path(self.calibration_path).read_text(encoding="utf-8")):
+            calib.auto_detect = calib.client_preset == "tibia_official"
+        capture_region = None if calib.auto_detect and calib.client_preset == 'tibia_official' else calib.capture_region
+        sources = [AutoScreenPerception(calib, mss_capture(capture_region), clock,
+                                    bundle.profile.vitals.hp_max, bundle.profile.vitals.mana_max,
+                                    focus_check=lambda: focus.focused(fresh=True))]
         if self.state_file:
             sources.append(FileStatePerception(self.state_file, clock))
         perception = sources[0] if len(sources) == 1 else CompositePerception(sources, clock)
-        focus = FocusGuard(bundle.profile.safety.client_window_title)
         backend = DesktopInput(calib, focus, capture=sources[0].capture,
                                protected_items=bundle.profile.protected_items())
         # modo real SEMPRE inicia em observação; o usuário desliga conscientemente no painel

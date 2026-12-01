@@ -27,6 +27,17 @@ from .calibration import Calibration, battle_rows, game_view_bars, load_png, mat
 from .state import StateFrame
 
 
+def capture_quality(img):
+    if img.ndim != 3 or img.shape[2] < 3 or min(img.shape[:2]) < 32:
+        return "Imagem inválida ou pequena demais para reconhecer a interface."
+    # Uma tela preta não fornece evidência sobre o estado do personagem.
+    sample = img[::max(1,img.shape[0]//90), ::max(1,img.shape[1]//160), :3]
+    black_fraction = float((sample.max(axis=2) < 12).mean())
+    if black_fraction > (.985 if min(img.shape[:2]) >= 240 else .999999):
+        return "Captura preta: não é possível reconhecer o jogo ao vivo. Uma imagem importada serve apenas como referência."
+    return None
+
+
 def mss_capture(region=None) -> Callable[[], np.ndarray]:
     """Captura de tela via mss (sem hooks no processo do jogo)."""
     import mss  # dependência opcional
@@ -82,6 +93,10 @@ class ScreenPerception:
         src = self.source
         s = Snapshot.empty(now, src)
         c = self.calib
+        problem = capture_quality(img) if min(img.shape[:2]) >= 32 else None
+        if problem:
+            s.ui_ok = Obs(None, 0.0, now, src, problem)
+            return s
         res = c.resolution
         if list(img.shape[1::-1]) != list(res):
             s.ui_ok = Obs(False, 1.0, now, src, f"resolução {img.shape[1]}x{img.shape[0]} != "

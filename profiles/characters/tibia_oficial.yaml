@@ -94,7 +94,7 @@ navigation:
   tile_seconds: 0.4
 
 safety:
-  client_window_title: "(?i)^Tibia$"        # confira o título exato; ajuste se o cliente acrescentar o personagem
+  client_window_title: '(?i)^Tibia(?: - [^\r\n-]+)?$'  # Tibia ou Tibia - nome do personagem
   require_focus: true
   emergency_hotkey: f12
   min_confidence: 0.8

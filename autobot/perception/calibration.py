@@ -202,6 +202,7 @@ class DesktopInputCfg(_M):
 class Calibration(_M):
     name: str
     client_preset: Literal["custom", "tibia_official"] = "custom"
+    auto_detect: bool = False              # habilitado por padrão no preset oficial
     resolution: list[int]                  # [largura, altura] da captura
     capture_region: Optional[Region] = None
     hp_bar: Optional[BarCfg] = None

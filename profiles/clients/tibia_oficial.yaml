@@ -1,5 +1,6 @@
 name: tibia_oficial
 client_preset: tibia_official
+auto_detect: true
 resolution:
 - 0
 - 0
