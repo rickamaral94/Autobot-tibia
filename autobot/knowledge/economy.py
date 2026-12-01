@@ -40,7 +40,7 @@ class Quote(BaseModel):
 class QuoteBook:
     def __init__(self,path=None,scope=('sim','simulador','simulador')):
         if path is not None:Path(path).parent.mkdir(parents=True,exist_ok=True)
-        self.db=sqlite3.connect(str(path) if path else ':memory:',check_same_thread=False)
+        self.db=sqlite3.connect(str(path) if path else ':memory:',check_same_thread=False,timeout=.1)
         self.db.row_factory=sqlite3.Row
         self.lock=threading.RLock()
         self.scope=tuple(scope)
@@ -95,8 +95,15 @@ class QuoteBook:
         for item,buy,sell in window.offers[:250]:
             for side,price in [('buy',buy),('sell',sell)]:
                 if price is not None:
-                    rows.append(Quote(item=item,venue='npc',side=side,price=price,place=window.npc,source='observed_ui'))
-        if rows:self.record_many(rows)
+                    try:
+                        rows.append(Quote(item=item,venue='npc',side=side,price=price,place=window.npc,source='observed_ui'))
+                    except ValueError:
+                        ctx.once('economy_invalid_offer','Cotação inválida ignorada; confira a leitura da oferta','aviso',60)
+        if rows:
+            try:
+                self.record_many(rows)
+            except sqlite3.Error:
+                ctx.once('economy_storage','Não foi possível guardar a cotação; confira o armazenamento','aviso',60)
         self._signature,self._last_observed=signature,ctx.now()
 
     def close(self):

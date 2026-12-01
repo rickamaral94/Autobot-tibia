@@ -59,7 +59,8 @@ mundo para o atual.
 
 - NPC: ofertas visíveis e confiáveis são registradas automaticamente. O mesmo frame não
   gera uma escrita a cada tick; a observação é limitada a uma checagem por segundo e uma
-  atualização a cada 60 segundos se a oferta não mudar.
+  atualização a cada 60 segundos se a oferta não mudar. Cotações inválidas ou falha
+  no armazenamento são descartadas com aviso; não interrompem o laço de jogo.
 - Market: é possível registrar um valor conferido manualmente. Não há busca global de
   ofertas nem execução de ordens.
 - Compra significa o personagem pagando; venda significa o personagem recebendo.
@@ -118,7 +119,7 @@ substitui um teste de percepção/ações com personagem conectado.
 
 ## Validação desta rodada
 
-Passaram 272 testes, incluindo integridade dos arquivos, consulta limitada, preços antigos,
+Passaram 274 testes, incluindo integridade dos arquivos, consulta limitada, preços antigos,
 isolamento entre mundos e preservação do catálogo de execução. Uma sessão de 24 horas
 simuladas (steady, semente 1) concluiu com os mesmos abates, gastos e depósito da 0.3.6.
 Relatório: [long-session-0.3.7.json](tests/long-session-0.3.7.json). É uma regressão lógica

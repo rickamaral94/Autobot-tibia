@@ -125,3 +125,25 @@ def test_real_quotes_require_identified_world():
         with pytest.raises(ValueError,match='mundo'):
             b.record_many([dict(item='Sword',venue='market',side='buy',price=50,place='Market')])
     finally:b.close()
+
+
+def test_invalid_observed_price_does_not_interrupt_controller():
+    h=make_harness(start=False);update(h,0);ctx=h.ctrl.ctx;b=QuoteBook()
+    try:
+        ctx.snap.npc_window=Obs(NpcWindow('trade','Shop',(('Sword',-10,True),)),1,0,'test')
+        b.observe(ctx)
+        assert not b.query('Sword')['quotes']
+        assert h.ctrl.arbiter.sent_count==0
+    finally:b.close()
+
+
+def test_busy_quote_storage_does_not_stop_game_loop():
+    import sqlite3
+    h=make_harness(start=False);update(h,0);ctx=h.ctrl.ctx;b=QuoteBook()
+    try:
+        ctx.snap.npc_window=Obs(NpcWindow('trade','Shop',(('Sword',100,50),)),1,0,'test')
+        def busy(rows):raise sqlite3.OperationalError('database is locked')
+        b.record_many=busy
+        b.observe(ctx)
+        assert h.ctrl.arbiter.enabled and not b.query('Sword')['quotes']
+    finally:b.close()
