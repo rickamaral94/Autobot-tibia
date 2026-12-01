@@ -1,6 +1,6 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.9 inclui um executável portátil `Autobot.exe`,
+**Windows sem Python/CMD:** a versão 0.3.10 inclui um executável portátil `Autobot.exe`,
 com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
@@ -56,6 +56,12 @@ cores, resolução e moldura no preset oficial ao abrir o cliente real com foco 
 Capturas e imagens importadas também recebem um rascunho automático. OCR restrito a
 atual/máximo permanece conservador; máximos inconclusivos continuam desconhecidos.
 Veja [CALIBRACAO-039.md](docs/CALIBRACAO-039.md).
+
+**Versão 0.3.10:** Iniciar no modo real dá oito segundos para Alt+Tab, aguarda foco,
+calibração e leituras estáveis, e só então habilita a execução. Não há pausa imediata
+por falta de percepção durante a preparação. Regras percentuais usam as barras mesmo
+quando os máximos não puderam ser lidos. Ações, rotas e outros dados ausentes aparecem
+como pendências específicas. Veja [INICIO-0310.md](docs/INICIO-0310.md).
 
 Mantém o planejador de suprimentos/risco, memória SQLite por cliente/personagem,
 A* em mapa conhecido, diagnósticos, leitura calibrada e gravação/replay offline.

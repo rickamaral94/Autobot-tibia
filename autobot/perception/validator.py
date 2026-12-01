@@ -79,16 +79,26 @@ class PerceptionValidator:
         else:
             h.ok["ui"] = True
         if conn == Connection.ONLINE:
-            # vitais
-            r = self._usable(snap, now, "hp", "mana")
-            if r is None and snap.hp_max.known:
-                if not (0 <= snap.hp.value <= snap.hp_max.value):
-                    r = f"vida {snap.hp.value} fora de [0,{snap.hp_max.value}]"
-            if r is None and snap.mana_max.known:
-                if not (0 <= snap.mana.value <= snap.mana_max.value):
-                    r = f"mana {snap.mana.value} fora de [0,{snap.mana_max.value}]"
-            if r is None and snap.hp_pct() is None:
-                r = "vida máxima desconhecida (configure vitals.hp_max)"
+            # Valores absolutos existentes prevalecem; percentuais não inventam máximos.
+            r = None
+            for resource in ('hp','mana'):
+                absolute = snap.get(resource)
+                maximum = snap.get(resource+'_max')
+                if absolute.known:
+                    r = self._usable(snap,now,resource)
+                    if r is None and maximum.known and not 0 <= absolute.value <= maximum.value:
+                        r = f"{resource} fora de [0,{maximum.value}]"
+                    if r is None and resource == 'hp' and not maximum.known:
+                        r = self._usable(snap,now,'hp_percent')
+                        if r is None and not 0 <= snap.hp_percent.value <= 100:
+                            r = "hp_percent fora de [0,100]"
+                else:
+                    field = resource+'_percent'
+                    r = self._usable(snap,now,field)
+                    if r is None and not 0 <= snap.get(field).value <= 100:
+                        r = f"{field} fora de [0,100]"
+                if r:
+                    break
             self._set(h, "vitals", r)
             # posição
             r = self._usable(snap, now, "position")

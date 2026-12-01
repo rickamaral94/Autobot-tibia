@@ -379,7 +379,7 @@ class PanelServer:
         s = sp.read()
         ms = (time.perf_counter() - t0) * 1000
         out = {f: s.get(f).to_dict() for f in ("hp", "mana", "ui_ok", "connection", "dead", "creatures",
-                                               "conditions", "in_protection_zone", "combat_lock")}
+                                               "conditions", "in_protection_zone", "combat_lock", "hp_percent", "mana_percent")}
         out["extra"] = s.extra
         pct = lambda k: None if s.extra.get(k) is None else round(s.extra[k], 1)  # noqa: E731
         out = {"resumo": {"vida_pct": pct("hp_pct"), "mana_pct": pct("mana_pct"),
@@ -399,7 +399,7 @@ class PanelServer:
             if cfg is None or not cfg.fill:
                 pending.append(f"Defina a região e amostre a cor da barra de {label}.")
         if not v.hp_max or not v.mana_max:
-            pending.append("Preencha vitals.hp_max e vitals.mana_max em Perfil e regras com os valores do personagem.")
+            pending.append("Máximos absolutos desconhecidos: regras puramente percentuais podem usar as barras; ações com custo absoluto aguardam OCR ou valores do perfil.")
         if not self.app.bundle.profile.healing:
             pending.append("Nenhuma regra de cura/mana configurada. O perfil inicial não executa ações só por abrir o jogo.")
         out["pendencias"] = pending

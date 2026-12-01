@@ -138,6 +138,7 @@ class ScreenPerception:
             if pct is None:
                 continue
             s.extra[f"{name}_pct"] = pct
+            setattr(s, f"{name}_percent", Obs(pct,conf,now,src,"percentual medido na barra"))
             if mx:   # valor absoluto ESTIMADO a partir do percentual e do máximo do perfil
                 setattr(s, name, Obs(int(round(pct * mx / 100)), conf, now, src, "estimado de %"))
                 setattr(s, f"{name}_max", Obs(mx, conf, now, "perfil", "máximo configurado"))

@@ -210,13 +210,15 @@ class Snapshot:
     skill_progress: Obs = field(default_factory=lambda: Obs.unknown(0))
     item_charges: Obs = field(default_factory=lambda: Obs.unknown(0))
     movement_mode: Obs = field(default_factory=lambda: Obs.unknown(0))
+    hp_percent: Obs = field(default_factory=lambda: Obs.unknown(0))
+    mana_percent: Obs = field(default_factory=lambda: Obs.unknown(0))
     extra: dict = field(default_factory=dict)
 
     FIELDS = ("hp", "hp_max", "mana", "mana_max", "position", "creatures", "target", "capacity",
               "supplies", "money", "bank", "conditions", "in_protection_zone", "combat_lock",
               "cooldowns", "npc_window", "open_containers", "corpses", "messages", "connection",
               "dead", "ui_ok", "level", "experience", "skills", "stamina_min", "equipment",
-              "fight_mode", "skill_progress", "item_charges", "movement_mode")
+              "fight_mode", "skill_progress", "item_charges", "movement_mode", "hp_percent", "mana_percent")
 
     @classmethod
     def empty(cls, ts: float, source: str = "") -> "Snapshot":
@@ -229,12 +231,12 @@ class Snapshot:
     def hp_pct(self) -> Optional[float]:
         if self.hp.known and self.hp_max.known and self.hp_max.value:
             return 100.0 * self.hp.value / self.hp_max.value
-        return self.extra.get("hp_pct")
+        return self.hp_percent.value if self.hp_percent.known else self.extra.get("hp_pct")
 
     def mana_pct(self) -> Optional[float]:
         if self.mana.known and self.mana_max.known and self.mana_max.value:
             return 100.0 * self.mana.value / self.mana_max.value
-        return self.extra.get("mana_pct")
+        return self.mana_percent.value if self.mana_percent.known else self.extra.get("mana_pct")
 
     def monsters(self) -> list:
         if not self.creatures.known:

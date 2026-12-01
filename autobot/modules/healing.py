@@ -47,6 +47,9 @@ class Healing:
             b, c = base.get(res), cur.get(res)
             if b.known and c.known and c.value > b.value:
                 return True
+            bp, cp = base.get(res+'_percent'), cur.get(res+'_percent')
+            if bp.known and cp.known and cp.value > bp.value:
+                return True
             if cost and base.mana.known and cur.mana.known and \
                     base.mana.value - cur.mana.value >= 0.8 * cost:
                 return True
@@ -120,7 +123,8 @@ class Healing:
                                           f"'{rule.name}'")
                         continue
                 reserve = 0 if (emergency or rule.emergency) else rule.keep_mana_for_emergency
-                if mana < max(rule.min_mana, rule.mana_cost or 0) + reserve:
+                needed_mana = max(rule.min_mana, rule.mana_cost or 0) + reserve
+                if (needed_mana > 0 and mana is None) or (mana is not None and mana < needed_mana):
                     continue
                 if ctx.arbiter.group_ready_in(rule.cooldown_group) > 0:
                     continue

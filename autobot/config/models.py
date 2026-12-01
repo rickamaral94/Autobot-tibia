@@ -404,6 +404,8 @@ class DangerZone(_M):
 
 
 class Safety(_M):
+    startup_delay_s: float = Field(default=8, ge=0, le=60)
+    startup_timeout_s: float = Field(default=120, ge=10, le=600)
     client_window_title: str = ""         # regex do título da janela do cliente
     require_focus: bool = True
     emergency_hotkey: str = "f12"
