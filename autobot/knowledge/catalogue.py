@@ -52,11 +52,16 @@ class Catalogue:
         result = deepcopy(row)
         result['advisory_only'] = True
         result['kind'] = kind
-        if kind != 'markers':
-            title = row.get('wiki') or row['name']
-            result.setdefault('wiki_url','https://tibia.fandom.com/wiki/'+quote(title.replace(' ','_'),safe=''))
-            if row.get('rev'):
-                result['wiki_revision_url']='https://tibia.fandom.com/index.php?oldid='+str(row['rev'])
+        dataset={'equipment':'items','items':'names'}.get(kind,kind)
+        if kind=='items' and row.get('coverage')=='equipment':dataset='items'
+        result['data_source']=deepcopy(row.get('source') or self.data['sources'].get(dataset,{}))
+        if row.get('wikiUrl'):
+            result['wiki_url']=row['wikiUrl']
+        elif row.get('wiki') or row.get('rev'):
+            title=row.get('wiki') or row['name']
+            result['wiki_url']='https://tibia.fandom.com/wiki/'+quote(title.replace(' ','_'),safe='')
+        if row.get('rev'):
+            result['wiki_revision_url']='https://tibia.fandom.com/index.php?oldid='+str(row['rev'])
         if kind == 'creatures':
             loot = row.get('loot')
             result['npc_loot_estimate'] = sum(d[1]*d[2] for d in loot['drops']) if loot else None

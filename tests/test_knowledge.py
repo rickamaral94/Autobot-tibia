@@ -23,6 +23,9 @@ def test_snapshot_integrity_coverage_and_revision():
     assert s['counts']['item_index']==6526 and s['counts']['floors']==16
     assert c.get('creatures','Dragon')['loot_sample_kills']>1000
     assert 'oldid=' in c.get('equipment','Sword')['wiki_revision_url']
+    proficiency=c.search('proficiency',limit=1)['results'][0]
+    assert 'proficiency.json' in proficiency['data_source']['url']
+    assert 'wiki_url' not in proficiency
     for filename,digest in c.manifest['map_files'].items():
         assert hashlib.sha256((DATA/filename).read_bytes()).hexdigest()==digest
 
