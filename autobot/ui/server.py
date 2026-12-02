@@ -190,7 +190,7 @@ class PanelServer:
             h._send(202,self.visual.pull(body.get('model','qwen3-vl:2b-instruct')))
         elif path == '/api/visual/stop':
             h._send(200,self.visual.stop())
-        elif path == '/api/visual/start':
+        elif path in ('/api/visual/start','/api/visual/session'):
             if app.mode != 'real':raise ValueError('abra Cliente real para testar a IA visual')
             if not app.lock.acquire(timeout=.25):raise RuntimeBusy('painel em reinicialização')
             try:
@@ -201,8 +201,13 @@ class PanelServer:
                 app.control('pause')
                 self.visual.stop()
                 app.runtime.call(app.ctrl.set_observe,False)
-                result=self.visual.start(body.get('goal','Faça um pequeno deslocamento seguro no cenário.'),
-                                         body.get('model','qwen3-vl:2b-instruct'))
+                if path == '/api/visual/session':
+                    result=self.visual.start_session(app.bundle,app.ctrl.arbiter.backend,app.ctrl,
+                        body.get('goal','Executar a sessão configurada do Autobot.'),body.get('model','qwen3-vl:2b-instruct'),
+                        legacy_read=lambda:app.runtime.call(app.ctrl.perception.read))
+                else:
+                    result=self.visual.start(body.get('goal','Faça um pequeno deslocamento seguro no cenário.'),
+                                             body.get('model','qwen3-vl:2b-instruct'))
             finally:app.lock.release()
             h._send(202,result)
         elif path == "/api/economy/quotes":

@@ -25,6 +25,7 @@ class SessionMemory:
     def __init__(self, path=None, scope="ephemeral", limit=100):
         if path is not None:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.path = Path(path) if path is not None else None
         self.db = sqlite3.connect(str(path) if path is not None else ":memory:", check_same_thread=False)
         self.lock = threading.RLock()
         self.scope, self.limit, self.session = scope, limit, uuid.uuid4().hex

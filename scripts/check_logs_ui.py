@@ -23,6 +23,7 @@ from playwright.sync_api import sync_playwright
 from autobot.visual.desktop import Frame
 from autobot.visual.ollama import Decision, Verification, DEFAULT_MODEL
 from autobot.visual.service import VisualService
+from autobot.visual.observations import VisualObservation
 
 
 def main():
@@ -53,6 +54,7 @@ def main():
             def __init__(self,*args):pass
             def check(self):return {'available':True,'model_ready':True,'model':self.model}
             def decide(self,*args):return Decision(scene='playing',action='click',target='terrain',x=500,y=500,confidence=.95,reason='Clique sintético de teste da interface.')
+            def observe(self,*args):return VisualObservation(scene='playing',confidence=.95)
             def verify(self,*args):
                 visual_done.set()
                 return Verification(effect='character_moved',confidence=.95,reason='Resultado sintético do teste de interface.')
@@ -156,6 +158,7 @@ def main():
                 app.bundle.profile.safety.startup_delay_s=60
                 page.get_by_role('button',name='Painel',exact=True).click()
                 page.wait_for_function("document.querySelector('#bStart').textContent.includes('Iniciar jogo')")
+                page.locator('#vFull').uncheck()
                 before_commands=app.ctrl.arbiter.sent_count
                 page.locator('#bStart').click()
                 page.wait_for_function("document.querySelector('#startSequence').textContent.includes('Alt+Tab')")
@@ -181,10 +184,27 @@ def main():
                     r=json.loads(z.read('report.json'))
                     assert r['format']=='autobot.visual.v1' and r['clicks_sent']==1
                 page.screenshot(path=str(output/'visual-local.png'),full_page=True)
+                app.bundle.profile.session.mode='manutencao'
+                app.bundle.profile.healing=[];app.bundle.profile.rest.food_hotkey=None
+                app.bundle.profile.emergency.escape_hotkey=None
+                app.bundle.profile.safety.startup_delay_s=1
+                page.locator('#vFull').check()
+                page.locator('#bStart').click()
+                page.wait_for_function("document.querySelector('#vStatus').textContent.includes('blocked_profile')")
+                assert 'cura' in page.locator('#vCapabilities').inner_text()
+                assert 'rotas' in page.locator('#vCapabilities').inner_text()
+                assert app.ctrl.state.value=='PAUSADO'
+                with page.expect_download() as download:
+                    page.locator('#vDownload').click()
+                full_report=output/'Autobot-sessao-visual.zip';download.value.save_as(full_report)
+                with zipfile.ZipFile(full_report) as z:
+                    r=json.loads(z.read('report.json'))
+                    assert r['mode']=='autobot_full_controller' and r['result']=='blocked_profile'
+                page.screenshot(path=str(output/'visual-session.png'),full_page=True)
                 assert not errors, errors
                 print(json.dumps({"ui": "passed", "page_rows": 500, "pagination": True,
                     "export": True, "html_escaped": True, "mobile_no_horizontal_overflow": True,
-                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "start_countdown_cancel":True, "visual_report_download":True, "js_errors": errors}))
+                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "start_countdown_cancel":True, "visual_report_download":True, "full_visual_start_and_blockers":True, "js_errors": errors}))
                 browser.close()
         finally:
             srv.shutdown()

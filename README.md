@@ -1,6 +1,6 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.11 inclui um executável portátil `Autobot.exe`,
+**Windows sem Python/CMD:** a versão 0.3.12 inclui um executável portátil `Autobot.exe`,
 com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
@@ -62,6 +62,19 @@ calibração e leituras estáveis, e só então habilita a execução. Não há 
 por falta de percepção durante a preparação. Regras percentuais usam as barras mesmo
 quando os máximos não puderam ser lidos. Ações, rotas e outros dados ausentes aparecem
 como pendências específicas. Veja [INICIO-0310.md](docs/INICIO-0310.md).
+
+**Versão 0.3.12 — controlador Autobot ligado à visão local:** o botão Iniciar do
+cliente real pode iniciar a sessão visual, com a contagem configurada para trocar
+de janela. Cura, combate, loot, rotas, suprimentos, comércio, depósito, equipamentos,
+treino, planejamento e memória usam os módulos originais. O teste curto de
+navegação continua disponível separadamente.
+
+A integração não torna o perfil de fábrica uma caça configurada. A tela comum não
+expõe coordenadas mundiais e mochilas fechadas; dados ausentes ficam desconhecidos.
+O painel mostra as funções pendentes e o motivo. Comércio, arrastes e equipamentos
+mantêm o executor original com âncoras e conferência de preço/quantidade; exigem sua
+calibração. Inferências atrasadas não ganham timestamps novos. Veja
+[integração e limites](docs/VISUAL-SESSION.md).
 
 **Versão 0.3.11 — teste de IA visual local:** modo separado para observar a janela
 do Tibia, solicitar uma decisão por imagem ao Ollama, clicar e comparar antes/depois.
