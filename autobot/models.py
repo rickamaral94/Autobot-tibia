@@ -17,7 +17,7 @@ class Decision(BaseModel):
     """Uma única ação. Campos desconhecidos permanecem null, nunca suposições."""
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
     scene:Literal['playing','menu','login','loading','unreadable']
-    action:Literal['wait','move','gather','attack','cast','loot','mount','retreat','open','close','deposit','equip','harvest']
+    action:Literal['wait','move','gather','attack','cast','loot','mount','retreat','open','close','deposit','equip','harvest','travel']
     target:Literal['none','terrain','resource','mob','loot','ui']
     x:int=Field(ge=0,le=1000,strict=True)
     y:int=Field(ge=0,le=1000,strict=True)
@@ -34,6 +34,7 @@ class Decision(BaseModel):
     gathering:bool|None=None
     mounted:bool|None=None
     mount_target:bool|None=None
+    next_zone:str|None=None
     dead:bool|None=None
     hostile_players:bool|None=None
     target_is_player:bool|None=None
@@ -55,7 +56,7 @@ class Decision(BaseModel):
     operation_done:bool|None=None
     @model_validator(mode='after')
     def consistency(self):
-        required={'move':'terrain','retreat':'terrain','gather':'resource','attack':'mob','loot':'loot','mount':'ui','open':'ui','close':'ui','deposit':'ui','equip':'ui','harvest':'resource'}
+        required={'travel':'terrain','move':'terrain','retreat':'terrain','gather':'resource','attack':'mob','loot':'loot','mount':'ui','open':'ui','close':'ui','deposit':'ui','equip':'ui','harvest':'resource'}
         if self.action!='wait' and self.scene!='playing':raise ValueError('ação exige cena de jogo conectada')
         if self.action in required and self.target!=required[self.action]:raise ValueError('destino incompatível com a ação')
         if self.action=='cast' and (self.key is None or self.target not in ('mob','ui','terrain')):raise ValueError('habilidade sem tecla/destino')

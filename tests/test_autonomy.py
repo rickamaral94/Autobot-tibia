@@ -51,7 +51,7 @@ def test_unknown_load_never_becomes_zero_or_authorizes_work(knowledge):
 def test_sale_filter_protects_gear_tools_mounts_and_ambiguous_items(knowledge):
     d=Director(Settings(),knowledge);bag=equipment(knowledge);resource=owned(knowledge,'T3_WOOD',count=80);bag.items.append(resource);d.inventory=bag
     assert d.sale_candidates()==[resource]
-    resource.exact_id=None;assert d.sale_candidates()==[]
+    resource.exact_id=None;assert d.sale_candidates()==[resource] # all variants of verified raw materials are authorized
     resource.exact_id='T3_WOOD';resource.confirmed=False;assert d.sale_candidates()==[]
 
 
@@ -139,3 +139,44 @@ def test_route_uses_only_known_static_blue_yellow_edges(knowledge):
     assert all(z['zone_color'] in ('blue','yellow') and not z['dynamic'] for z in route)
     for a,b in zip(route,route[1:]):assert any(e['to']==b['id'] and not e['restricted'] for e in a['exits'])
     with pytest.raises(ValueError):safe_city_route(knowledge,'unseen place',['blue','yellow'])
+
+
+def test_sale_restart_can_reconcile_family_total_but_not_an_unrelated_count(tmp_path):
+    j=SaleJournal(tmp_path/'sale.json')
+    j.begin({'item_id':'T3_WOOD','quantity':20,'source_count':25,'source_family_count':50,'unit_price':100,'net_silver':1800,'silver_before':1000})
+    assert not j.reconcile('T3_WOOD',5,2800,scope='family')
+    assert j.reconcile('T3_WOOD',30,2800,scope='family')
+    (tmp_path/'sale.json').write_text('{broken')
+    corrupt=SaleJournal(tmp_path/'sale.json')
+    assert corrupt.pending and not corrupt.reconcile('T3_WOOD',0,2800)
+    corrupt.acknowledge();assert SaleJournal(tmp_path/'sale.json').pending is None
+
+
+def test_after_sale_in_city_prepared_kit_travels_to_resource_area_before_work(knowledge):
+    d=Director(Settings(allowed_resources=['wood']),knowledge);d.load({'load_percent':20,'mounted':True})
+    goal=d.assess(equipment(knowledge),'Lymhurst',100)
+    assert goal.purpose=='gather' and goal.phase=='outbound' and goal.destination!='Lymhurst'
+    assert d.desired_mount() is True and goal.route[0]=='Lymhurst'
+    d.update_zone(goal.destination)
+    assert d.goal.phase=='work' and d.desired_mount() is False
+
+
+def test_named_tree_tier_comes_from_literal_species_not_biome(knowledge):
+    from autobot.resource_identity import NamedResource
+    r=NamedResource(knowledge)
+    assert r.resolve('Castanheira')['tier']==3
+    assert r.resolve('Chestnut tree')['tier']==3
+    assert r.resolve('Forest biome tier 3') is None
+    assert r.resolve('rough') is None
+    assert r.resolve('Castanheira\nBétula') is None
+
+
+def test_inventory_grid_requires_repeated_borders_instead_of_random_texture():
+    from PIL import Image,ImageDraw
+    g=InventoryGeometry(header=Rect(x=50,y=10,w=100,h=40),bag=Rect(x=100,y=100,w=600,h=600),columns=4,rows=4,
+        head=None,armor=None,shoes=None,mainhand=None,silver=None,more_below=False)
+    im=Image.new('RGB',(1000,1000),(35,35,35));draw=ImageDraw.Draw(im)
+    for p in range(100,701,150):
+        draw.line((p,100,p,700),fill=(160,160,160),width=3);draw.line((100,p,700,p),fill=(160,160,160),width=3)
+    assert len(grid_cells(g,np.asarray(im)))==16
+    with pytest.raises(ValueError,match='grade regular'):grid_cells(g,np.random.default_rng(43).integers(0,256,(1000,1000,3),dtype=np.uint8))

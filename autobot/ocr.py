@@ -43,7 +43,7 @@ class WindowsOcr:
             bitmap=SoftwareBitmap.convert(raw,BitmapPixelFormat.BGRA8);raw.close()
             result=await self.engine.recognize_async(bitmap)
             words=[{'text':w.text,'x':w.bounding_rect.x,'y':w.bounding_rect.y,'w':w.bounding_rect.width,'h':w.bounding_rect.height} for line in result.lines for w in line.words]
-            return Text(result.text,words,self.backend)
+            return Text('\n'.join(line.text for line in result.lines),words,self.backend)
         finally:
             if bitmap is not None:bitmap.close()
             writer.close();stream.close()
@@ -65,11 +65,12 @@ def percentages(text):
 
 
 def mount_state(text):
-    t=normal(text)
-    # O tooltip descreve a ação disponível, e portanto o estado oposto.
-    if re.search(r'\b(desmontar|dismount)\b',t):return True
-    if re.search(r'\b(montar|mount)\b',t):return False
+    for line in str(text).splitlines():
+        title=normal(line)
+        match=re.match(r'^\W*(desmontar|dismount|montar|mount)\b',title)
+        if match:return match[1] in ('desmontar','dismount')
     return None
+
 
 
 def _enlarge(a,scale=5):
@@ -102,10 +103,17 @@ class CriticalReader:
         # Corrobora a máscara com a imagem original; nunca converte ausência em 0%.
         foot=next((n for n in rp if n in allp),None);current=next((n for n in gp if n in allp),None)
         effective=max(n for n in (foot,current) if n is not None) if any(n is not None for n in (foot,current)) else None
+        grayscale_text=''
+        if effective is None and allp:
+            gray=np.asarray(ImageOps.autocontrast(Image.fromarray(status).convert('L')).convert('RGB'))
+            grayscale_text=self.reader.read(_enlarge(gray)).text
+            agreed=set(allp)&set(percentages(grayscale_text))
+            if agreed:effective=max(agreed)
+        if rp and foot is None and effective is not None and max(rp)>effective:effective=None
         bottom=image[int(h*.86):int(h*.945),int(w*.255):int(w*.60),:3]
         tooltip=self.reader.read(_enlarge(bottom,2)).text
         return {'load_percent':effective,'on_foot_load':foot,'current_load':current,'mounted':mount_state(tooltip),
-                'load_text':raw.text,'red_load_text':red_text,'green_load_text':green_text,'mount_text':tooltip,
+                'load_text':raw.text,'grayscale_load_text':grayscale_text,'red_load_text':red_text,'green_load_text':green_text,'mount_text':tooltip,
                 'backend':self.reader.backend,'load_confirmed':effective is not None,'mount_confirmed':mount_state(tooltip) is not None}
 
 
@@ -118,7 +126,7 @@ def native_self_check():
             im=Image.new('RGB',(800,180),'white');draw=ImageDraw.Draw(im)
             try:font=ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf',52)
             except OSError:font=ImageFont.load_default(size=52)
-            draw.text((20,15),'243%  Mount',font=font,fill='black')
+            draw.text((20,5),'243%',font=font,fill='black');draw.text((20,85),'Mount',font=font,fill='black')
             text=WindowsOcr().read(np.asarray(im)).text
             if 243 not in percentages(text) or mount_state(text) is not False:raise ValueError('OCR não reconheceu o ensaio conhecido: '+text)
             result.append({'backend':'windows_media_ocr','load':243,'mounted':False})

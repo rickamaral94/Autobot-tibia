@@ -96,3 +96,10 @@ def test_combat_cannot_use_model_ready_keys_while_mounted_or_uncertain(knowledge
 def test_a_proposal_alone_cannot_authorize_world_input(knowledge,action,target):
     d=decision(action=action,target=target,target_verified=False)
     assert "separadamente" in Policy(Settings(),knowledge).check(d,frame(),frame(),100)
+
+
+def test_heavy_return_can_cross_verified_city_exit_without_restarting_work(knowledge):
+    d=decision(action='travel',target='terrain',zone='Yew Wood',zone_color='yellow',next_zone='Lymhurst',load_percent=243,mounted=True)
+    assert Policy(Settings(activity='return'),knowledge).check(d,frame(),frame()) is None
+    bad=d.model_copy(update={'next_zone':'unknown'})
+    assert 'saída' in Policy(Settings(activity='return'),knowledge).check(bad,frame(),frame())

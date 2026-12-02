@@ -10,11 +10,17 @@ Baixe `AutobotAlbion.exe` nos Releases, abra **Albion Online — cliente real** 
 
 Configuração e logs ficam em `%LOCALAPPDATA%\AutobotAlbion`. O programa não faz login. A captura é da área cliente da janela, via MSS e Windows.Graphics.Capture. A última imagem é substituída; cada relatório contém até três imagens e os dez relatórios mais recentes são mantidos.
 
-## Correção 1.0.3
+## Avaliação e objetivo persistente — 1.1.0
 
-O relatório da 1.0.2 mostrou cliques de coleta sobre a própria montaria, seguidos de parada por repetição. Propostas de interação agora precisam de confirmação separada do objeto no ponto: uma montaria não autoriza coleta. O controle de desmontar é localizado em um recorte da barra e confirmado antes de receber um clique. Recursos exigem leitura do tipo e do tier visível; o ponteiro pode ser posicionado para inspecionar o rótulo, sem clicar.
+Ao iniciar uma sessão mista/coleta/PvE, o agente lê a carga por OCR local do Windows e inspeciona equipamentos e mochila por nomes dos tooltips. O modelo localiza regiões da interface; carga, identidade de itens e valores de venda exigem texto observado. Leitura ausente permanece desconhecida. A inspeção pode levar alguns minutos, dependendo da mochila e do modelo; o painel mostra o item em análise. Inventário com páginas não inspecionadas permanece incompleto.
 
-Se uma entrada não altera o mundo de forma observável, o destino fica temporariamente excluído e o agente procura outro passo em chão confirmado. Alternar dois pontos não apaga essa memória. Mudança de relógio/HUD não comprova movimento, e canalização observada aguarda sem repetição. Cinco tentativas sem progresso ainda encerram a sessão com motivo explícito. **Teste de 3 passos** termina após três cliques; **Iniciar sessão contínua** usa os limites configurados.
+Carga alta tem prioridade sobre coleta/caça: o agente mantém o objetivo de retorno e venda até reavaliar os materiais. Considera também a carga a pé, mesmo quando a capacidade da montaria reduz o percentual atual. Montar/desmontar tem um estado desejado e uma única transição pendente; animações do personagem não autorizam outro toggle.
+
+A venda autorizada é imediata, de **matérias-primas**, para ordens de compra disponíveis no mercado da cidade. Equipamentos, ferramentas e montaria são preservados. Quantidade, preço, retorno líquido e prata são lidos duas vezes antes do envio. O registro persistido exige redução dos itens e aumento líquido da prata antes de outra venda; resultado incerto não é reenviado. Não há compras automáticas nem criação de ordens.
+
+Coleta/caça exigem um set próprio identificado. A coleta precisa da ferramenta correta e limita o tier à ferramenta disponível. Peças próprias de coleta podem ser equipadas e conferidas antes do trabalho; sem set/ferramenta, o painel informa o que falta. Após vender, o agente reavalia e propõe uma região de trabalho por conexões estáticas azuis/amarelas. A rota de retorno evita mais travessias amarelas antes de minimizar o número de travessias. Isso não mede ameaças dinâmicas nem garante uma viagem segura.
+
+**Estado de validação:** testes de regras, transações e interface; replay do relatório privado para a carga de 243% e o tooltip Montar; OCR e executável ensaiados em Windows sintético. O reconhecimento de toda a mochila, a navegação até a cidade e a venda completa **ainda não foram demonstrados em uma sessão real do Albion**. Uma tela não reconhecida interrompe com motivo, sem inventar estoque ou repetir a venda.
 
 ## Execução e cobertura
 
@@ -22,13 +28,13 @@ Se uma entrada não altera o mundo de forma observável, o destino fica temporar
 |---|---|
 | Sessão | Contagem inicial, captura exclusiva, agente contínuo, limites de tempo/ações, observação, cancelamento e relatório |
 | Coleta e PvE | Propostas visuais de recursos/criaturas, tier, zona, canalização, vida, alvo não jogador, habilidades visíveis/prontas e revalidação do destino |
-| Estratégia | Região de trabalho e cidade base pela malha estática permitida; viagem, retorno, recuperação e depósito conforme leituras de vida/carga |
+| Estratégia | Avaliação inicial, objetivo persistente, preparação de set próprio e retorno para venda conforme vida/carga; saídas exigem nome observado |
 | Vida | Calibração automática da barra vermelha, duas leituras de pixels, monitor paralelo e atalho de cura configurado e identificado; sem evidência, combate é bloqueado |
 | Inventário | Arraste condicionado a item/painel/slots identificados; registro antes da entrada e conferência do retorno; operação incerta impede repetição |
 | Atlas | 1.333 regiões e 2.605 saídas do snapshot, busca, visualização interativa e rotas por zonas permitidas; conexões dinâmicas excluídas |
 | Catálogo | 12.255 itens localizados, 9.980 registros com receitas, 5.479 criaturas e 9.080 habilidades de referência, tiers, materiais e atributos selecionados |
-| Economia | Preços por servidor/cidade, data de cada cotação e planejamento de materiais com taxa/retorno informados |
-| Pesca, fabricação, refino, Brumas, Estradas, facções, arena e guildas | Referência e planejamento. Minijogo de pesca, confirmações econômicas, travessias dinâmicas e PvP não têm executor habilitado |
+| Economia | Consultas e planejamento; executor experimental de venda imediata de matérias-primas próprias, com cotação visível e confirmação por quantidade/prata |
+| Pesca, fabricação, refino, Brumas, Estradas, facções, arena e guildas | Referência e planejamento. Minijogo de pesca, compras, ordens, travessias dinâmicas e PvP não têm executor habilitado |
 
 O executor não inventa coordenadas mundiais a partir da tela, não considera inventário fechado como vazio e não transforma dados ausentes em valores zero. “Resultados relatados pela IA” e “ações enviadas” são métricas diferentes. O modelo local pode interpretar errado; o fluxo interrompe após respostas inválidas ou repetições sem progresso.
 

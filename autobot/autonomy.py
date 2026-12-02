@@ -68,7 +68,7 @@ class ItemResolver:
         return {'family':family,'exact_id':rows[0]['id'] if len(rows)==1 else None,'name':rows[0]['name'],'catalogue':self.knowledge.by_id.get(family,rows[0])}
 
 
-def safe_city_route(knowledge,start,allowed):
+def safe_city_route(knowledge,start,allowed,destination=None):
     origin=knowledge.resolve_zone(start)
     if not origin:raise ValueError('região atual não confirmada')
     allowed=set(allowed)&{'blue','yellow'}
@@ -79,7 +79,7 @@ def safe_city_route(knowledge,start,allowed):
         yellow,hops,ident,path=heapq.heappop(queue)
         if ident in cost and cost[ident]<=(yellow,hops):continue
         cost[ident]=(yellow,hops);z=knowledge.zone_ids[ident];path=path+[ident]
-        if z['name'] in ROYAL_CITIES and 'CITY' in z['type']:
+        if z['name'] in ROYAL_CITIES and 'CITY' in z['type'] and (destination is None or z['name']==destination):
             return [knowledge.zone_ids[i] for i in path]
         for e in z['exits']:
             n=knowledge.zone_ids[e['to']]
@@ -129,7 +129,7 @@ class Director:
         out=[]
         for o in inventory.items:
             item=self.k.by_id.get(o.family,{})
-            if not o.confirmed or not o.exact_id or o.equipped_slot or o.family in self.protected:continue
+            if not o.confirmed or o.equipped_slot or o.family in self.protected:continue
             if item.get('subcategory')=='resources' and item.get('slot') is None and not item.get('harvests'):out.append(o)
         return out
     def assess(self,inventory,zone,hp):
@@ -156,18 +156,30 @@ class Director:
         if role is None:
             missing=sorted(set(m for p in plans.values() for m in p['missing']));self.goal=Goal('assess','blocked','Não há set/ferramenta próprios confirmados para a atividade.',missing=missing);return self.goal
         plan=plans[role];self.protected.update(plan['selected'].values())
-        self.goal=Goal(role,'equipping' if plan['changes'] else 'work','Preparar e conferir o set antes da atividade.' if plan['changes'] else 'Set e ferramenta conferidos; iniciar atividade.',equipment=plan)
+        area=self.k.recommend_area(zone,self.settings.allowed_resources,plan.get('tool_tier') or self.settings.max_resource_tier,set(self.settings.allowed_zones)&{'blue','yellow'})
+        current=self.k.resolve_zone(zone)
+        if not area:
+            self.goal=Goal('assess','blocked','Nenhuma região de trabalho estática permitida foi encontrada.',equipment=plan);return self.goal
+        outbound=current['id']!=area['id']
+        self.goal=Goal(role,'equipping' if plan['changes'] else 'outbound' if outbound else 'work',
+            'Preparar e conferir o set antes da atividade.' if plan['changes'] else 'Ir à região de trabalho com o set conferido.' if outbound else 'Set e ferramenta conferidos; iniciar atividade.',
+            destination=area['name'],equipment=plan)
+        if outbound:self.goal.route=[z['name'] for z in self.k.route(zone,area['name'],set(self.settings.allowed_zones)&{'blue','yellow'})]
         return self.goal
     def update_zone(self,zone):
+        if self.goal.phase=='outbound':
+            route=self.k.route(zone,self.goal.destination,set(self.settings.allowed_zones)&{'blue','yellow'})
+            self.goal.route=[z['name'] for z in route]
+            if len(route)==1:self.goal.phase='work'
+            return
         if self.goal.phase!='returning':return
-        route=safe_city_route(self.k,zone,self.settings.allowed_zones)
+        route=safe_city_route(self.k,zone,self.settings.allowed_zones,self.goal.destination)
         # Mantém o propósito original: chegar à cidade não vira automaticamente coleta.
-        if route[-1]['name']!=self.goal.destination:
-            route=self.k.route(zone,self.goal.destination,self.settings.allowed_zones)
         self.goal.route=[z['name'] for z in route]
         if self.k.resolve_zone(zone)['name']==self.goal.destination:self.goal.phase='market' if self.goal.purpose=='sell' else 'recover'
     def desired_mount(self):
-        if self.goal.phase in ('returning','market','audit','audit_load','equipping'):return True if self.goal.phase=='returning' else None
+        if self.goal.phase in ('returning','outbound'):return True
+        if self.goal.phase in ('market','audit','audit_load','equipping'):return None
         if self.goal.phase=='work' and self.goal.purpose in ('gather','pve'):return False
         return None
     def mount_allowed(self,observed,target):
@@ -185,7 +197,10 @@ class Director:
 
 class SaleJournal:
     def __init__(self,path):
-        self.path=Path(path);self.pending=json.loads(self.path.read_text()) if self.path.exists() else None
+        self.path=Path(path)
+        try:self.pending=json.loads(self.path.read_text()) if self.path.exists() else None
+        except (ValueError,OSError):self.pending={'invalid':True}
+        if self.pending is not None and not isinstance(self.pending,dict):self.pending={'invalid':True}
     def save(self):
         tmp=self.path.with_suffix('.tmp');tmp.write_text(json.dumps(self.pending,ensure_ascii=False),encoding='utf-8');tmp.replace(self.path)
     def begin(self,quote):
@@ -193,10 +208,15 @@ class SaleJournal:
         required=('item_id','quantity','source_count','unit_price','net_silver','silver_before')
         if any(quote.get(k) is None for k in required):raise ValueError('cotação/quantidade/prata incompleta')
         if quote['quantity']<=0 or quote['source_count']<quote['quantity'] or quote['unit_price']<=0 or quote['net_silver']<=0:raise ValueError('cotação inválida')
-        self.pending={k:quote[k] for k in required};self.save()
-    def reconcile(self,item_id,count,silver):
+        self.pending={k:quote[k] for k in required};self.pending['source_family_count']=quote.get('source_family_count');self.pending['exact_variant']=quote.get('exact_variant');self.save()
+    def reconcile(self,item_id,count,silver,scope='dialog'):
         p=self.pending
         if not p:return True
+        if not {'item_id','quantity','silver_before','net_silver'}<=p.keys():return False
         if item_id!=p['item_id'] or count is None or silver is None:return False
-        if p['source_count']-count!=p['quantity'] or silver-p['silver_before']!=p['net_silver']:return False
+        before=p.get('source_family_count') if scope=='family' else p.get('source_count')
+        if before is None:return False
+        if before-count!=p['quantity'] or silver-p['silver_before']!=p['net_silver']:return False
         self.pending=None;self.save();return True
+    def acknowledge(self):
+        self.pending=None;self.save()

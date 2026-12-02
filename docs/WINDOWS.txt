@@ -1,4 +1,4 @@
-AUTOBOT ALBION 1.0.3 — WINDOWS X64 (EXPERIMENTAL)
+AUTOBOT ALBION 1.1.0 — WINDOWS X64 (EXPERIMENTAL)
 
 1. Feche o executável anterior e abra AutobotAlbion.exe.
 2. Selecione Albion Online — cliente real e clique Abrir painel.
@@ -42,9 +42,17 @@ A captura não cria prints na pasta do jogo. O arquivo latest.png próprio do ap
 Relatórios têm até três imagens; são mantidos os dez relatórios mais recentes criados pelo aplicativo.
 Baixar relatório e Exportar página JSON geram arquivos locais. Não há envio automático para terceiros.
 
-CORRECAO 1.0.3
-Interacoes em recursos, criaturas e montaria passam por conferencia separada do objeto. O proprio corpo/montaria nao pode autorizar coleta.
-O controle visual de montar/desmontar e localizado em recorte da barra e confirmado antes do clique. Coleta requer personagem sem montaria e tipo/tier legiveis.
-A inspecao de recurso move apenas o ponteiro para buscar um rotulo visivel; nao envia clique.
-Destinos sem efeito sao excluidos temporariamente; a sessao procura outro chao confirmado antes de repetir a atividade. Cinco tentativas sem progresso ainda param com motivo explicito.
-Coleta em andamento aguarda sem interromper a canalizacao. O painel distingue sessao continua de teste com tres passos.
+NOVIDADES 1.1.0
+Ao iniciar em modo misto/coleta/PvE, avalia carga, mochila e equipamentos antes de trabalhar.
+O OCR nativo do Windows lê a carga e o tooltip Montar/Desmontar. É necessário ter um idioma de OCR disponível no Windows; falha de OCR é mostrada no painel e não vira carga zero.
+A inspeção percorre tooltips dos slots visíveis; pode levar alguns minutos. O painel mostra o andamento. Páginas não visíveis permanecem incompletas.
+Carga alta prioriza retorno à cidade por conexões estáticas azuis/amarelas. A carga a pé também é considerada, mesmo com o bônus da montaria.
+O controle de montaria tem estado desejado e não repete a mudança sem confirmação textual.
+Venda automática experimental: somente matérias-primas próprias, pela cotação de venda imediata aos compradores disponíveis. Preserva set, ferramentas e montaria. Não compra itens nem cria ordens.
+Cada venda exige quantidade, preço, retorno líquido e prata legíveis e estáveis. Resultado incerto preserva um registro no painel e não será reenviado.
+Antes de coletar/caçar, prepara apenas equipamentos próprios e confere a ferramenta. Sem isso, informa o que falta; não inventa posse nem compra um set.
+Depois da venda, reavalia e propõe o transporte à região de trabalho antes de coletar/caçar.
+
+VALIDAÇÃO DESTA ATUALIZAÇÃO
+Há testes automatizados das regras e da interface, replay privado da carga de 243% e testes nativos/sintéticos de OCR e executável Windows.
+Ainda não foi validada uma sessão completa no Albion com inspeção de mochila, viagem e venda. Esta versão é experimental; os adaptadores podem parar em telas não reconhecidas.
