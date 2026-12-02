@@ -159,7 +159,8 @@ class Controller:
             if not any(r.enabled for r in p.healing) and not p.rest.food_hotkey and not p.emergency.escape_hotkey:
                 return 'Perfil em manutenção sem ações configuradas: faltam atalhos de cura/mana/comida. Este perfil não contém uma rotina de caça.'
         else:
-            empty = [name for name,route in self.bundle.routes.items() if not route.waypoints]
+            empty = [name for name,route in self.bundle.routes.items() if not route.waypoints or
+                     (route.name == 'modelo' and not any(w.pos for w in route.waypoints))]
             if empty:
                 return 'Rotas ainda vazias: '+', '.join(empty)+'. A calibração de barras não cria trajetos de caça.'
         return None

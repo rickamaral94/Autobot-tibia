@@ -67,6 +67,8 @@ class BotApp:
 
     def _build(self) -> None:
         self._stop_visual()
+        if self.visual_agent and self.visual_agent.status()['active']:
+            raise RuntimeBusy('aguarde a finalização da sessão visual cancelada antes de reiniciar')
         if self.runtime:
             self.runtime.shutdown()
             self.ctrl.planner.flush()
@@ -184,6 +186,8 @@ class BotApp:
         try:
             if action in ('start','resume','pause','stop','observe_on','reset','training_start'):
                 self._stop_visual()
+                if action in ('start','resume','reset','training_start') and self.visual_agent and self.visual_agent.status()['active']:
+                    raise RuntimeBusy('sessão visual cancelando; aguarde a finalização antes de iniciar outro controlador')
             return self._control(action)
         finally:
             self.lock.release()

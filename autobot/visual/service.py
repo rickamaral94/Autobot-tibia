@@ -35,6 +35,7 @@ class VisualService:
         self.delay_s=delay_s;self.settle_s=settle_s;self.max_age_s=max_age_s;self.max_duration_s=max_duration_s
         self.lock=threading.RLock();self.cancel=threading.Event()
         self._thread=None;self._closed=False;self._id=None;self._state='idle';self._note=''
+        self._full=None;self._mode='navigation_test'
         self._deadline=0.;self._clicks=0;self._report=None;self._decision=None;self._setup={}
 
     def status(self):
@@ -43,7 +44,9 @@ class VisualService:
             return {'id':self._id,'state':self._state,'note':self._note,
                     'active':bool(self._thread and self._thread.is_alive()),
                     'remaining_s':max(0,math.ceil(self._deadline-time.monotonic())) if self._state=='countdown' else 0,
-                    'clicks':self._clicks,'max_clicks':3,'has_report':bool(self._report),
+                    'clicks':self._clicks,'max_clicks':3 if self._mode=='navigation_test' else None,'has_report':bool(self._report),
+                    'mode':self._mode,'capabilities':self._full.rows if self._full else [],
+                    'controller':self._full.latest_status if self._full else {},
                     'decision':self._decision,'setup':dict(self._setup)}
 
     def _update(self,state,note,**values):
@@ -81,6 +84,7 @@ class VisualService:
         if not isinstance(goal,str) or not 1<=len(goal.strip())<=500:raise ValueError('descreva um objetivo de navegação de até 500 caracteres')
         with self.lock:
             self._can_start();client=self.client_factory(model);desktop=self.desktop_factory()
+            self._full=None;self._mode='navigation_test'
             meta=self.metadata()
             self._id=secrets.token_hex(12);self.cancel=threading.Event()
             self._deadline=time.monotonic()+self.delay_s
@@ -170,17 +174,34 @@ class VisualService:
                 'clicks_sent':self._clicks,'events':events,
                 'limits':{'max_clicks':3,'max_turns':6,'max_response_age_s':self.max_age_s},
                 'verification_note':'Avaliação do modelo; não equivale a validação independente de movimento ou caça.'}
-            try:
-                self.directory.mkdir(parents=True,exist_ok=True)
-                output=self.directory/f'visual-{session}.zip';temporary=output.with_suffix('.tmp')
-                with zipfile.ZipFile(temporary,'w',zipfile.ZIP_DEFLATED) as z:
-                    z.writestr('report.json',json.dumps(redact(report),ensure_ascii=False,indent=2))
-                    z.writestr('LEIA-ME.txt','Teste visual local do Autobot. O relatório contém decisões, cliques e até três imagens da janela do jogo. Envie o ZIP ao assistente para análise. Não é uma prova de caça autônoma.\n')
-                    for i,png in enumerate(images):z.writestr(f'frame-{i+1}.png',png)
-                temporary.replace(output)
-                with self.lock:
-                    self._report=output;self._state=state;self._note=note
-            except Exception as exc:self._update('failed','Não foi possível salvar o relatório: '+redact_text(exc))
+            self._save_report(session,report,images,state,note)
+
+    def _save_report(self,session,report,images,state,note):
+        try:
+            self.directory.mkdir(parents=True,exist_ok=True)
+            output=self.directory/f'visual-{session}.zip';temporary=output.with_suffix('.tmp')
+            with zipfile.ZipFile(temporary,'w',zipfile.ZIP_DEFLATED) as z:
+                z.writestr('report.json',json.dumps(redact(report),ensure_ascii=False,indent=2))
+                z.writestr('LEIA-ME.txt','Relatório local do Autobot. Contém observações, comandos, bloqueios e até três imagens da janela do jogo. As leituras da IA precisam ser validadas no jogo real.\n')
+                for i,png in enumerate(images[-3:]):z.writestr(f'frame-{i+1}.png',png)
+            temporary.replace(output)
+            with self.lock:
+                self._report=output;self._state=state;self._note=note
+        except Exception as exc:self._update('failed','Não foi possível salvar o relatório: '+redact_text(exc))
+
+    def start_session(self,bundle,legacy,parent,goal='',model=DEFAULT_MODEL,legacy_read=None):
+        from .bridge import FullSession
+        with self.lock:
+            self._can_start();client=self.client_factory(model);desktop=self.desktop_factory()
+            self._full=FullSession(self,bundle,legacy,parent,legacy_read)
+            self._mode='autobot_full_controller';self._id=secrets.token_hex(12)
+            self.cancel=threading.Event();self._deadline=time.monotonic()+bundle.profile.safety.startup_delay_s
+            self._update('countdown',f'Autobot em {bundle.profile.safety.startup_delay_s:g}s. Use Alt+Tab para o Tibia.',
+                         _clicks=0,_report=None,_decision=None)
+            self._thread=threading.Thread(target=self._full.run,
+                args=(self._id,self.cancel,client,desktop,goal,self.metadata()),
+                name='autobot-full-visual',daemon=True)
+            self._thread.start();return self.status()
 
     def read_report(self,session):
         with self.lock:
@@ -189,6 +210,7 @@ class VisualService:
 
     def stop(self,reason='Teste visual cancelado pelo usuário.'):
         self.cancel.set()
+        if self._full:self._full.stop()
         with self.lock:
             if self._thread and self._thread.is_alive():self._note=reason
         return self.status()

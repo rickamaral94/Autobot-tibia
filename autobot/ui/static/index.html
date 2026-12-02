@@ -77,20 +77,23 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <div id="desativado" class="msg err hide"></div>
       <p class="small mut" id="modo"></p>
       <hr style="border:0;border-top:1px solid var(--line)">
-      <h2>IA visual local — teste de navegação</h2>
-      <p class="small mut">A IA observa o Tibia e escolhe cliques no cenário/minimapa. Este primeiro teste envia até 3 cliques esquerdos e gera um relatório; não é uma rotina de caça completa. As imagens são processadas no seu PC.</p>
+      <h2>Autobot com IA visual local</h2>
+      <p class="small mut">A sessão visual usa os módulos originais de cura, combate, loot, suprimentos, rotas, comércio, depósito, equipamentos, treino e planejamento. As leituras são feitas no seu PC. Funções sem dados ou configuração aparecem abaixo com o motivo.</p>
       <p class="small"><a href="https://ollama.com/download/windows" target="_blank" rel="noopener">Instalar/abrir Ollama no Windows</a> · Depois, baixe o modelo uma vez pelo botão abaixo.</p>
       <label class="small">Modelo local<input id="vModel" value="qwen3-vl:2b-instruct" maxlength="160" style="width:100%"></label>
-      <label class="small">Objetivo de deslocamento<textarea id="vGoal" maxlength="500" style="min-height:65px">Faça um pequeno deslocamento seguro no cenário. Evite criaturas, NPCs, menus e escadas.</textarea></label>
+      <p><label><input type="checkbox" id="vFull" checked> Usar IA visual ao clicar em Iniciar no cliente real</label></p>
+      <label class="small">Objetivo do teste curto<textarea id="vGoal" maxlength="500" style="min-height:65px">Faça um pequeno deslocamento seguro no cenário. Evite criaturas, NPCs, menus e escadas.</textarea></label>
       <div class="row">
         <button class="btn" id="vCheck">Verificar IA local</button>
         <button class="btn" id="vPull">Baixar modelo local (padrão ~1,9 GB)</button>
-        <button class="btn pri" id="vStart">Testar IA visual (8s)</button>
-        <button class="btn" id="vStop">Parar teste visual</button>
+        <button class="btn pri" id="vSession">Iniciar Autobot visual</button>
+        <button class="btn" id="vStart">Testar deslocamento (até 3 cliques)</button>
+        <button class="btn" id="vStop">Parar sessão visual</button>
         <button class="btn hide" id="vDownload">Baixar relatório visual</button>
       </div>
-      <p class="small mut">Clique em Testar IA visual e use Alt+Tab. Aguarde a análise local; a primeira carga do modelo pode demorar. Pausar, Parar, modo observação e EMERGÊNCIA também cancelam o teste.</p>
+      <p class="small mut">Clique em Iniciar e use Alt+Tab durante a contagem. A sessão usa o perfil selecionado; não inventa hotkeys, rotas ou coordenadas ocultas. A primeira carga do modelo pode demorar. Pausar, Parar, observação e EMERGÊNCIA cancelam também inferências pendentes.</p>
       <div id="vStatus" class="small" role="status" aria-live="polite"></div>
+      <div id="vCapabilities" class="small"></div>
 
     </div>
     <div class="card">
@@ -390,11 +393,18 @@ let visualId=null;
 function renderVisual(v){
   if(v.id)visualId=v.id;
   $('#vStart').disabled=!!v.active;
+  $('#vSession').disabled=!!v.active;
   $('#vPull').disabled=!!v.active;
   $('#vDownload').classList.toggle('hide',!v.has_report);
   const setup=v.setup||{};
   const progress=setup.total?` · camada: ${Math.min(100,100*(setup.completed||0)/setup.total).toFixed(0)}%`:'';
-  if(v.note)$('#vStatus').textContent=`${v.state}: ${v.note} · cliques ${v.clicks||0}/${v.max_clicks||3}`+progress;
+  const count=v.mode==='autobot_full_controller'?`ações ${v.clicks||0}`:`cliques ${v.clicks||0}/${v.max_clicks||3}`;
+  if(v.note)$('#vStatus').textContent=`${v.state}: ${v.note} · ${count}`+progress;
+  const caps=$('#vCapabilities');caps.replaceChildren();
+  for(const row of v.capabilities||[]){const line=document.createElement('p');
+    line.textContent=`${row.name}: ${row.ready?'habilitado no perfil':'pendente'}${row.reasons?.length?' — '+row.reasons.join('; '):''}`;
+    caps.appendChild(line);}
+
 }
 $('#vCheck').onclick=async()=>{try{
   $('#vStatus').textContent='Verificando o Ollama local…';
@@ -407,6 +417,10 @@ $('#vStart').onclick=async()=>{try{
   const r=await api('/api/visual/start',{model:$('#vModel').value,goal:$('#vGoal').value});
   renderVisual(r);$('#vStatus').textContent=r.note;await poll();
 }catch(e){msg($('#vStatus'),e.message);}};
+async function startVisualSession(){
+  const r=await api('/api/visual/session',{model:$('#vModel').value});renderVisual(r);await poll();
+}
+$('#vSession').onclick=()=>startVisualSession().catch(e=>msg($('#vStatus'),e.message));
 $('#vStop').onclick=async()=>{try{renderVisual(await api('/api/visual/stop',{}));}catch(e){msg($('#vStatus'),e.message);}};
 $('#vDownload').onclick=async()=>{try{
   const blob=await api('/api/visual/report?'+new URLSearchParams({id:visualId}));
@@ -415,7 +429,10 @@ $('#vDownload').onclick=async()=>{try{
 }catch(e){msg($('#vStatus'),e.message);}};
 
 // ---------------- painel
-document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => api("/api/control", {action: b.dataset.a}).catch(e => alert(e.message)));
+document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
+  const visualStart=['start','resume'].includes(b.dataset.a)&&lastStatus?.modo==='real'&&$('#vFull').checked;
+  (visualStart?startVisualSession():api("/api/control",{action:b.dataset.a})).catch(e=>alert(e.message));
+});
 $("#bEmerg").onclick = () => api("/api/control", {action: "emergency"}).catch(e=>alert(e.message));
 $("#obs").onchange = e => api("/api/control", {action: e.target.checked ? "observe_on" : "observe_off"});
 let lastStatus = null,pollBusy=false;
@@ -439,8 +456,9 @@ function drawMap(cv, sim, route) {
 async function poll() {
   if(pollBusy)return;pollBusy=true;
   try {
-    const st = await api("/api/status"); lastStatus = st;
-    const visual=st.visual||{},visualActing=visual.active&&!['downloading'].includes(visual.state);
+    const raw = await api("/api/status");
+    const visual=raw.visual||{},visualActing=visual.active&&!['downloading'].includes(visual.state);
+    const st=visualActing&&visual.mode==='autobot_full_controller'?{...raw,...visual.controller}:raw;lastStatus=st;
     $('#estado').textContent=visualActing?`IA VISUAL · ${visual.state}`:st.estado+(st.pausa?` (${st.pausa})`:'');
     renderVisual(visual);
     $("#motivo").textContent = st.motivo;
@@ -461,7 +479,7 @@ async function poll() {
     const pc = st.percepcao || {ok: {}, reasons: {}};
     $("#setupHelp").classList.toggle("hide", st.sem_resposta || starting || visualActing || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
     $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : (starting||visualActing) ? "warn" : "bad"}">${g}</span>`).join(" ");
-    $("#percwhy").textContent = visualActing ? "Teste visual em execução: a interpretação da imagem e a confirmação do deslocamento aparecem no painel da IA e no relatório." : starting ? st.inicio.note : Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
+    $("#percwhy").textContent = visualActing ? "Sessão visual: leituras, ações e bloqueios aparecem no painel da IA e no relatório." : starting ? st.inicio.note : Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
     const ld = st.ultima_decisao || {};
     $("#decisao").innerHTML = ld.t != null ? `<b>t=${ld.t}s · ${esc(ld.estado)}</b><br>${esc(ld.motivo)}<ul>${(ld.comandos || []).map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : "nenhuma ação ainda";
     const sup = sn.supplies && sn.supplies.value;

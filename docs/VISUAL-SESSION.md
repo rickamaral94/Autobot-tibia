@@ -1,0 +1,84 @@
+# Autobot com visão local — 0.3.12
+
+A sessão visual executa uma instância do `Controller` original. O controlador
+anterior do painel fica pausado; dois executores não podem atuar simultaneamente.
+O usuário escolhe o perfil no launcher, abre o painel e clica em Iniciar. A opção
+visual vem marcada no cliente real. O prazo de Alt+Tab segue
+`safety.startup_delay_s` (padrão 8 segundos). Em seguida vêm foco, leitura,
+validação e estabilização. O teste curto de deslocamento continua separado.
+
+## Paridade de decisão
+
+| Função | Módulo original | Execução nesta integração |
+| --- | --- | --- |
+| Cura, poções, reserva de mana | Healing | Hotkeys do perfil, prioridade e cooldown originais |
+| Alvos, ataques, perseguição, emergência | Combat e Controller | Alvos permitidos e distância observada; aterramento na battle list se necessário |
+| Loot e recipientes | Looting | Política original, identificação de corpos, confirmação de transferência |
+| Rotas, mudança de andar, retorno | RouteRunner e navegação | Rotas existentes; posição mundial deve ser realmente conhecida |
+| Suprimentos e orçamento | Planner e trade | Estoque observado, reserva de custo, limites originais |
+| Compra, venda e depósito | Procedimentos de trade | Executor original com âncoras e leitura de preço/quantidade |
+| Equipamentos e sets | EquipmentManager | Elegibilidade, zona segura, confirmação e proteção de itens originais |
+| Skills e treino | Training e SkillTraining | Fila, ferramentas, cargas, modos e restauração originais |
+| Comida, recuperação e descanso | Rest | Regras e atalhos do perfil |
+| Catálogo, aprendizado e diagnóstico | Ctx, Planner, Feedback | Mesmo catálogo; memória persistida no mesmo banco/escopo do perfil real |
+
+Integração não significa configuração nem validação em hardware. A lista no painel
+mostra quais funções estão habilitadas e quais ainda dependem de configuração ou
+entrada calibrada. A aba Conhecimento continua com catálogo, mapas e economia.
+
+## O que a visão pode afirmar
+
+O Ollama roda localmente. O modelo produz `VisualObservation`, com confiança por
+campo, nunca comandos arbitrários. Campos ausentes/ilegíveis permanecem
+`Obs.unknown`. Percentuais não criam máximos absolutos. Inventário/equipamento
+parcial não permite inferir ausência de itens. Monstros exigem classificação
+explícita; o executor visual recusa atacar jogadores.
+
+O timestamp de cada campo é o da captura, não o fim da inferência. Leituras acima
+do limite do perfil são inválidas. Fontes já configuradas (barras/OCR/arquivo de
+estado) continuam contribuindo com campos frescos, sem renovar os da IA. Durante
+uma inferência lenta não há um reflexo de cura independente; esta versão não é
+adequada a combate que exija resposta mais rápida que a inferência local. A
+integração para e informa os dados/tempos inválidos, em vez de ampliar o limite
+silenciosamente.
+
+A tela comum não expõe posição mundial, conteúdo de mochila fechada nem saldo
+bancário oculto. O modelo não pode completar isso com o perfil ou inventar um
+mapa. O perfil de fábrica tem manutenção, regras vazias e uma rota modelo de
+espera: ele **não é uma caça pronta**. Calibração automática de barras não cria
+hotkeys ou trajetos.
+
+## Execução física
+
+O Arbiter continua escolhendo emergência > cura > combate > loot > navegação >
+comércio, com cooldowns, deduplicação, confirmação e barreiras de transação. Se o
+executor original suporta o comando, conserva suas proteções e o payload original.
+Operações mutáveis não ganham um caminho alternativo por sugestão do modelo.
+
+Para WALK_TO/ATTACK/USE_AT ainda sem entrada calibrada, o modelo pode localizar
+apenas o comando já decidido. Tipo e identidade devem coincidir; alvo ambíguo,
+resposta atrasada ou mudança de janela/cena descarta a ação. O clique fica na área
+cliente e é revalidado por HWND, geometria, foco e janela sob o ponto.
+
+F12, EMERGÊNCIA, Pausar, Parar e observação sinalizam cancelamento imediato,
+inclusive durante uma chamada ao Ollama. A resposta posterior não pode enviar
+entrada. Nova sessão/reinicialização aguarda o término do worker anterior. Fechar
+o programa sinaliza cancelamento sem aguardar a inferência. Custos reservados e
+transações interrompidas são preservados no controlador do painel.
+
+## Evidência e limites dos testes
+
+`tests/test_visual_bridge.py` compara o ciclo completo original e o contrato visual
+com o mesmo mundo simulado: comandos, estados, loot e gastos coincidem. Também
+cobre treino, equipamentos, prioridade de cura, campos desconhecidos, cancelamento,
+classificação de jogadores e sessão efetiva com modelo/desktop falsos.
+
+O teste de Chromium verifica Iniciar, contagem, pendências por função e ZIP. O
+smoke Windows usa uma janela sintética para captura e entrada reais. Nenhum desses
+testes comprova precisão do modelo Qwen, latência no PC do usuário, captura no
+Tibia real ou uma sessão de caça autônoma. Não há cliente/jogador conectado neste
+ambiente.
+
+O ZIP local contém até três imagens, observações, decisões, latências, bloqueios,
+funções e resumo do controlador. Eventos em memória são limitados a 2.000 e os
+logs em disco usam a rotação existente. Não há envio automático das imagens.

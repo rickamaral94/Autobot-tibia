@@ -94,3 +94,23 @@ relatorio fica local e contem ate tres capturas da janela do jogo. Voce decide
 se envia o arquivo. Isso nao da acesso remoto ao seu computador ao assistente.
 Este e um prototipo de agente visual; a confirmacao do modelo pode errar e
 precisa ser revisada nas imagens. Ainda nao e uma rotina de caca autonoma.
+
+SESSAO AUTOBOT COM VISAO LOCAL (0.3.12)
+Instale/abra o Ollama e baixe o modelo local pelo painel uma vez. No cliente real,
+a opcao "Usar IA visual ao clicar em Iniciar" vem marcada. Iniciar conta o prazo
+do perfil (padrao 8 s), aguarda o Tibia e passa as leituras ao controlador original.
+O botao "Testar deslocamento" continua sendo um teste separado de ate 3 cliques.
+
+A sessao usa as regras existentes de cura, combate, loot, rotas, suprimentos,
+compras, venda, deposito, equipamentos, treino, planejamento e memoria. Funcao
+integrada nao significa configurada: o painel mostra pendencias por funcao.
+O perfil de fabrica nao contem hotkeys de cura, alvos ou trajetos de caca.
+Coordenadas mundiais ocultas e inventarios fechados nao podem ser lidos por IA.
+Comercio/arrastes/equipamentos conservam a calibracao e os readbacks originais.
+A IA nao cria precos, orcamentos, hotkeys ou comandos novos.
+
+F12/EMERGENCIA cancela inclusive respostas que ainda nao chegaram do modelo.
+Uma transacao interrompida impede outra sessao ate conferencia/reinicio. Parar
+nao apaga a reserva de custo. Baixar relatorio produz um ZIP local com motivos,
+decisoes, funcoes integradas e ate tres imagens; nada e enviado automaticamente.
+Testes simulados e captura em janela sintetica nao validam o bot em Tibia real.

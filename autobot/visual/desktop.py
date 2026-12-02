@@ -104,7 +104,7 @@ class WindowDesktop:
         if problem:raise ValueError(problem)
         return Frame(image,before,time.monotonic())
 
-    def click(self,frame,x,y,cancel):
+    def _input(self,frame,x,y,cancel):
         desktop=self
         class Guard:
             def focused(self,**kwargs):
@@ -120,4 +120,12 @@ class WindowDesktop:
         calibration=SimpleNamespace(resolution=[w['w'],w['h']],capture_region=SimpleNamespace(x=w['x'],y=w['y']))
         backend=DesktopInput(calibration,Guard(),controller_factory=self.input_factory)
         backend.set_cancel_event(cancel)
-        backend.click(x,y,'left')
+        return backend
+
+    def click(self,frame,x,y,cancel):
+        self._input(frame,x,y,cancel).click(x,y,'left')
+
+    def use(self,frame,x,y,cancel,controls):
+        backend=self._input(frame,x,y,cancel)
+        backend.calib.input=controls
+        backend._use_click(x,y)
