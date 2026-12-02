@@ -72,12 +72,12 @@ def window_info():
     if not hasattr(u,'SetThreadDpiAwarenessContext') or not u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4)):
         raise ValueError('Não foi possível ativar coordenadas físicas por monitor; requer Windows 10/11 compatível.')
     hwnd=u.GetForegroundWindow()
-    if not hwnd or u.IsIconic(hwnd):raise WaitingForGame('Deixe o Tibia aberto em primeiro plano.')
+    if not hwnd or u.IsIconic(hwnd):raise WaitingForGame('Deixe o jogo selecionado aberto em primeiro plano.')
     text=ctypes.create_unicode_buffer(u.GetWindowTextLengthW(hwnd)+1)
     u.GetWindowTextW(hwnd,text,len(text))
     rect=w.RECT();origin=w.POINT(0,0)
     if not u.GetClientRect(hwnd,ctypes.byref(rect)) or not u.ClientToScreen(hwnd,ctypes.byref(origin)):
-        raise WaitingForGame('Não foi possível localizar a área cliente do Tibia.')
+        raise WaitingForGame('Não foi possível localizar a área cliente do jogo.')
     return {'handle':int(hwnd),'title':text.value,'x':origin.x,'y':origin.y,
             'w':rect.right-rect.left,'h':rect.bottom-rect.top,
             'monitor_scale_percent':monitor_scale(hwnd)}
@@ -104,7 +104,9 @@ class Frame:
 
 
 class WindowDesktop:
-    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None,native_folder=None,native_state_path=None,cleanup_previous=True):
+    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None,native_folder=None,native_state_path=None,cleanup_previous=True,navigation_button='left'):
+        if navigation_button not in ('left','right'):raise ValueError('botão de movimento inválido')
+        self.navigation_button=navigation_button
         self.rx=re.compile(title_regex) if title_regex else None
         self.parent_ok=parent_ok
         self.require_character_title=require_character_title
@@ -119,7 +121,7 @@ class WindowDesktop:
         if not self.parent_ok():raise InputCancelled('execução cancelada pelo controlador')
         w=self.info_fn()
         if not self.rx or not self.rx.search(w['title']):
-            raise WaitingForGame('Aguardando a janela do Tibia configurada em primeiro plano.')
+            raise WaitingForGame('Aguardando a janela do jogo selecionado em primeiro plano.')
         if self.require_character_title and not re.match(r'(?i)^Tibia\s*-\s*\S',w['title']):
             raise WaitingForGame('Entre no personagem antes do teste visual; telas de login não são coletadas.')
         # A coleta não recebe o navegador nem um desktop inteiro como imagem.
@@ -203,7 +205,7 @@ class WindowDesktop:
         if cancel.is_set():raise InputCancelled('teste visual cancelado')
         if not Guard().focused():raise InputFocusLost('a janela mudou antes do clique')
         w=frame.window
-        # Margens impedem bordas/controles de janela. A IA usa apenas clique esquerdo.
+        # Margens impedem bordas/controles de janela. O botão de navegação é configurado por jogo.
         if not 20<=x<w['w']-20 or not 20<=y<w['h']-20:
             raise ValueError('clique fora da área interna da janela do jogo')
         calibration=SimpleNamespace(resolution=[w['w'],w['h']],capture_region=SimpleNamespace(x=w['x'],y=w['y']))
@@ -212,7 +214,7 @@ class WindowDesktop:
         return backend
 
     def click(self,frame,x,y,cancel):
-        self._input(frame,x,y,cancel).click(x,y,'left')
+        self._input(frame,x,y,cancel).click(x,y,self.navigation_button)
 
     def use(self,frame,x,y,cancel,controls):
         backend=self._input(frame,x,y,cancel)

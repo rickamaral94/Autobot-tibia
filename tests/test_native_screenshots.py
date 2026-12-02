@@ -112,7 +112,7 @@ def test_native_source_options_authentication_validation_and_persistence(tmp_pat
     srv=PanelServer(app,port=0)
     threading.Thread(target=srv.serve_forever,daemon=True).start()
     url=f'http://127.0.0.1:{srv.httpd.server_address[1]}'
-    options={'source':'tibia_screenshots','directory':str(tmp_path),'cleanup_previous':True}
+    options={'source':'tibia_screenshots','directory':str(tmp_path),'cleanup_previous':True,'game':'tibia','movement_button':'right'}
     try:
         assert call(url+'/api/visual/options')[0]==403
         assert call(url+'/api/visual/options',options)[0]==403

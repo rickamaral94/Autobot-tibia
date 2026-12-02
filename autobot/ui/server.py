@@ -53,7 +53,7 @@ class PanelServer:
             try:self.capture_options=CaptureOptions.model_validate_json(self._capture_options_path.read_text(encoding='utf-8'))
             except (ValueError,OSError):pass
         from ..visual.service import VisualService
-        self.visual = visual_service or VisualService(self._visual_desktop, app.log_dir / 'visual', self._visual_metadata)
+        self.visual = visual_service or VisualService(self._visual_desktop, app.log_dir / 'visual', self._visual_metadata,client_factory=self._visual_client)
         app.visual_agent = self.visual
         panel = self
 
@@ -193,6 +193,8 @@ class PanelServer:
         app = self.app
         path = urlparse(h.path).path
         if path == "/api/control":
+            if self.capture_options.game=='albion' and body.get('action') in ('start','resume'):
+                raise ValueError('Albion: use o teste visual de deslocamento; o controlador de caça do Tibia não foi adaptado')
             h._send(200, {"estado": app.control(body.get("action", ""))})
         elif path == '/api/visual/options':
             from ..visual.native_screenshots import CaptureOptions
@@ -227,7 +229,7 @@ class PanelServer:
                 if path != '/api/visual/capture':app.runtime.call(app.ctrl.set_observe,False)
                 if path == '/api/visual/capture':
                     result=self.visual.start_capture(app.bundle.profile.safety.startup_delay_s)
-                elif path == '/api/visual/session':
+                elif path == '/api/visual/session' and self.capture_options.game=='tibia':
                     result=self.visual.start_session(app.bundle,app.ctrl.arbiter.backend,app.ctrl,
                         body.get('goal','Executar a sessão configurada do Autobot.'),body.get('model','qwen3-vl:2b-instruct'),
                         legacy_read=lambda:app.runtime.call(app.ctrl.perception.read))
@@ -352,9 +354,16 @@ class PanelServer:
         import hashlib
         identity=hashlib.sha256(str(folder).casefold().encode()).hexdigest()[:24] if folder else 'windows'
         state_path=app.log_dir/'visual'/'native-ownership'/(identity+'.json')
-        return WindowDesktop(app.bundle.profile.safety.client_window_title,parent_ok,
-                             require_character_title=app.bundle.server.client.interface_preset=='tibia_official',native_folder=folder,
-                             native_state_path=state_path,cleanup_previous=self.capture_options.cleanup_previous)
+        albion=self.capture_options.game=='albion'
+        pattern=r'(?i)^Albion Online(?: Client)?$' if albion else app.bundle.profile.safety.client_window_title
+        return WindowDesktop(pattern,parent_ok,
+                             require_character_title=not albion and app.bundle.server.client.interface_preset=='tibia_official',native_folder=folder,
+                             native_state_path=state_path,cleanup_previous=self.capture_options.cleanup_previous,navigation_button=self.capture_options.movement_button if albion else 'left')
+
+    def _visual_client(self,model):
+        from ..visual.ollama import OllamaClient
+        o=self.capture_options
+        return OllamaClient(model,game=o.game,movement_button=o.movement_button if o.game=='albion' else 'left')
 
     def _visual_metadata(self):
         from ..app import environment_report
@@ -362,7 +371,9 @@ class PanelServer:
         return {'environment':environment_report(),'capture_options':self.capture_options.model_dump(),'legacy_mode':p.session.mode,
                 'healing_rules':len(p.healing),'attack_rules':len(p.attacks),
                 'route_waypoints':{k:len(v.waypoints) for k,v in self.app.bundle.routes.items()},
-                'window_regex':p.safety.client_window_title,
+                'game':self.capture_options.game,
+                'scope':'navigation_test_only' if self.capture_options.game=='albion' else 'tibia_controller_and_navigation',
+                'window_regex':r'(?i)^Albion Online(?: Client)?$' if self.capture_options.game=='albion' else p.safety.client_window_title,
                 'controller_state':self.app.ctrl.state.value}
 
     def _capture_frame(self):

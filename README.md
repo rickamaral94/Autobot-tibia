@@ -1,8 +1,10 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.15 inclui um executável portátil `Autobot.exe`,
+**Windows sem Python/CMD:** a versão 0.3.16 inclui um executável portátil `Autobot.exe`,
 com captura pelo Insert do Tibia, correção de escala do Windows, limpeza do print anterior,
 inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
+No painel, Albion Online tem seleção própria para captura e teste curto de navegação,
+com botão de movimento configurável; as rotinas de caça do Tibia não foram portadas.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
 

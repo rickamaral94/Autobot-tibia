@@ -12,6 +12,7 @@ import zipfile
 
 import numpy as np
 from PIL import Image
+from pydantic import ValidationError
 
 from ..core.commands import InputCancelled, InputFocusLost
 from ..core.eventlog import redact, redact_text
@@ -76,7 +77,7 @@ class VisualService:
                     else:
                         ready=client.check()
                         if not ready['model_ready']:raise ValueError('modelo ainda não ficou disponível')
-                        self._update('model_ready','Modelo local pronto. Inicie o teste visual quando o Tibia estiver aberto.')
+                        self._update('model_ready','Modelo local pronto. Inicie o teste visual quando o jogo selecionado estiver aberto.')
                 except Exception as exc:self._update('failed',redact_text(exc))
             self._thread=threading.Thread(target=worker,name='autobot-model-pull',daemon=True)
             self._thread.start();return self.status()
@@ -89,7 +90,7 @@ class VisualService:
             meta=self.metadata()
             self._id=secrets.token_hex(12);self.cancel=threading.Event()
             self._deadline=time.monotonic()+self.delay_s
-            self._update('countdown',f'Teste visual em {self.delay_s:g}s. Use Alt+Tab para o Tibia.',
+            self._update('countdown',f'Teste visual em {self.delay_s:g}s. Use Alt+Tab para o jogo selecionado.',
                          _clicks=0,_report=None,_decision=None)
             self._thread=threading.Thread(target=self._run,
                 args=(self._id,self.cancel,client,desktop,goal.strip(),meta),name='autobot-visual-agent',daemon=True)
@@ -111,7 +112,7 @@ class VisualService:
             self._update('checking_model','Verificando o modelo de visão local…')
             check=client.check();event('local_model',details=check)
             if not check.get('model_ready'):raise ValueError('Modelo local ausente. Use Baixar modelo local antes de testar.')
-            history=[];failures=0;turns=0;last_blocker=''
+            history=[];failures=0;invalid_responses=0;turns=0;last_blocker=''
             while turns<6 and self._clicks<3 and time.monotonic()-started<self.max_duration_s:
                 if cancel.is_set():raise InputCancelled('Teste visual cancelado.')
                 try:before=capture()
@@ -121,7 +122,24 @@ class VisualService:
                     continue
                 png=image_payload(before.image)
                 self._update('thinking','A IA local está interpretando a tela. A velocidade depende do seu PC.')
-                decision=client.decide(png,goal,history);turns+=1
+                try:
+                    decision=client.decide(png,goal,history)
+                except ValidationError as exc:
+                    if cancel.is_set():raise InputCancelled('Resposta descartada: o teste foi cancelado.')
+                    turns+=1;invalid_responses+=1
+                    details=exc.errors(include_input=False,include_context=False,include_url=False)[:8]
+                    event('model_response_rejected',errors=details,attempt=invalid_responses)
+                    for error in exc.errors():
+                        data=error.get('input')
+                        if isinstance(data,dict) and data.get('scene')=='playing' and isinstance(data.get('confidence'),(float,int)) and data['confidence']>=.85:
+                            image(png);break
+                    history.append({'result':'Resposta inválida recusada. click exige scene=playing e target=terrain/minimap; target=none exige wait. Escolha somente destino realmente visível.'})
+                    if invalid_responses>=2:
+                        state,note='invalid_model_response','A IA retornou uma decisão inválida em duas tentativas; nenhum clique foi enviado por essas respostas. Confira model_response_rejected no relatório.'
+                        break
+                    self._update('retrying_model','A IA respondeu fora do formato de navegação. Capturando novamente para uma única nova tentativa; nenhum clique enviado.')
+                    continue
+                turns+=1;invalid_responses=0
                 event('decision',data=decision.model_dump(),latency_s=round(time.monotonic()-before.captured_at,3))
                 if cancel.is_set():raise InputCancelled('Resposta descartada: o teste foi cancelado.')
                 self._update('checking_scene',decision.reason,_decision=decision.model_dump())
@@ -135,6 +153,11 @@ class VisualService:
                     event('discarded',reason='inference_too_old')
                     history.append({'result':'resposta demorou demais; nenhuma ação enviada'})
                     continue
+                if metadata.get('game')=='albion' and decision.target!='terrain':
+                    last_blocker='Albion: somente chão livre pode ser usado no teste; destino do minimapa recusado.'
+                    event('discarded',reason='albion_requires_terrain')
+                    history.append({'result':last_blocker})
+                    continue
                 fresh=capture()
                 distance=scene_distance(before.image,fresh.image)
                 if before.window!=fresh.window or distance>.12:
@@ -146,7 +169,7 @@ class VisualService:
                 if cancel.is_set():raise InputCancelled('Teste visual cancelado.')
                 desktop.click(fresh,x,y,cancel)
                 with self.lock:self._clicks+=1
-                event('click_sent',x=x,y=y,button='left',target=decision.target)
+                event('click_sent',x=x,y=y,button=getattr(desktop,'navigation_button','left'),target=decision.target)
                 self._update('verifying','Clique enviado. Conferindo se o personagem realmente mudou de posição…')
                 if cancel.wait(self.settle_s):raise InputCancelled('Teste visual cancelado após o clique.')
                 after=capture();after_png=image_payload(after.image);image(after_png)
@@ -190,13 +213,15 @@ class VisualService:
         except Exception as exc:self._update('failed','Não foi possível salvar o relatório: '+redact_text(exc))
 
     def start_session(self,bundle,legacy,parent,goal='',model=DEFAULT_MODEL,legacy_read=None):
+        if self.metadata().get('game')=='albion':
+            raise ValueError('Albion usa o teste de navegação; controlador de caça do Tibia não adaptado')
         from .bridge import FullSession
         with self.lock:
             self._can_start();client=self.client_factory(model);desktop=self.desktop_factory()
             self._full=FullSession(self,bundle,legacy,parent,legacy_read)
             self._mode='autobot_full_controller';self._id=secrets.token_hex(12)
             self.cancel=threading.Event();self._deadline=time.monotonic()+bundle.profile.safety.startup_delay_s
-            self._update('countdown',f'Autobot em {bundle.profile.safety.startup_delay_s:g}s. Use Alt+Tab para o Tibia.',
+            self._update('countdown',f'Autobot em {bundle.profile.safety.startup_delay_s:g}s. Use Alt+Tab para o jogo selecionado.',
                          _clicks=0,_report=None,_decision=None)
             self._thread=threading.Thread(target=self._full.run,
                 args=(self._id,self.cancel,client,desktop,goal,self.metadata()),
@@ -208,7 +233,7 @@ class VisualService:
             self._can_start();desktop=self.desktop_factory()
             self._full=None;self._mode='capture_diagnostic';self._id=secrets.token_hex(12)
             self.cancel=threading.Event();self._deadline=time.monotonic()+delay_s
-            self._update('countdown',f'Diagnóstico em {delay_s:g}s. Use Alt+Tab para o Tibia.',
+            self._update('countdown',f'Diagnóstico em {delay_s:g}s. Use Alt+Tab para o jogo selecionado.',
                          _clicks=0,_report=None,_decision=None)
             self._thread=threading.Thread(target=self._run_capture,
                 args=(self._id,self.cancel,desktop,self.metadata()),name='autobot-capture-diagnostic',daemon=True)
@@ -239,7 +264,7 @@ class VisualService:
                 'created_at':datetime.now(timezone.utc).isoformat(),'mode':'capture_diagnostic',
                 'metadata':metadata,'result':state,'note':note,'events':events,'clicks_sent':0,
                 'capture_diagnostics':getattr(desktop,'last_capture',{}),
-                'verification_note':'Imagem não preta não comprova reconhecimento do Tibia ou capacidade de jogar.'}
+                'verification_note':'Imagem não preta não comprova reconhecimento do jogo ou capacidade de jogar.'}
         self._save_report(session,report,images,state,note)
 
     def read_report(self,session):
