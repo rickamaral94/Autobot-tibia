@@ -1,6 +1,6 @@
 # Validação da migração
 
-A entrada por cliques no cliente do Albion foi confirmada pelo usuário no teste anterior. A arquitetura 1.0.0 precisa de nova coleta em jogo real antes de se afirmar que coleta, luta, retorna ou opera inventário de maneira confiável por longos períodos.
+A entrada por cliques no cliente do Albion foi confirmada pelo usuário no teste anterior. A arquitetura 1.0.1 precisa de nova coleta em jogo real antes de se afirmar que coleta, luta, retorna ou opera inventário de maneira confiável por longos períodos.
 
 A suíte automatizada verifica contratos do modelo, decisões inválidas, alvos não jogadores, tier/canalização/carga, vida e atalhos, geometria e pixels, janela permitida, cancelamento de inferência, sessão com mais de três ações, relatório/limpeza de imagem, persistência de operações, proveniência/receitas/rotas e API local. Os testes de domínio foram refeitos para os contratos do Albion; números de testes de versões anteriores não validam a migração.
 

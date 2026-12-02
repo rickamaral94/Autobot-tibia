@@ -63,7 +63,7 @@ class Policy:
         if d.action in ('deposit','equip'):
             if d.item_id not in self.knowledge.by_id or d.item_count is None or d.item_count<=0 or not d.destination_box:return 'item, quantidade ou slot ausente'
             item=self.knowledge.by_id[d.item_id]
-            implicit=d.action=='deposit' and item.get('category')=='resources' and item.get('tier') is not None and item['tier']<=s.max_resource_tier
+            implicit=d.action=='deposit' and item.get('subcategory')=='resources' and item.get('tier') is not None and item['tier']<=s.max_resource_tier
             if d.item_id not in s.item_allowlist and not implicit:return 'item fora da lista de mutações permitidas'
             if d.action=='deposit' and (d.panel!='bank' or d.destination_item_count is None):return 'depósito exige banco e contagens das duas regiões'
             if d.action=='equip' and d.panel not in ('equipment','inventory'):return 'painel de equipamento não confirmado'

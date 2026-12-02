@@ -1,4 +1,4 @@
-AUTOBOT ALBION 1.0.0 — WINDOWS X64 (EXPERIMENTAL)
+AUTOBOT ALBION 1.0.1 — WINDOWS X64 (EXPERIMENTAL)
 
 1. Feche o executável anterior e abra AutobotAlbion.exe.
 2. Selecione Albion Online — cliente real e clique Abrir painel.
