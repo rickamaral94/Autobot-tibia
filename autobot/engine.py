@@ -12,6 +12,7 @@ from .errors import InputCancelled,InputFocusLost,WaitingForGame
 from .llm import OllamaClient,image_payload
 from .logs import EventStore
 from .models import Decision
+from .contracts import GroundingRejected
 from .policy import Policy,MutationJournal
 from .settings import Settings,EXECUTABLE
 from .vision import HealthGuard,distance
@@ -72,7 +73,7 @@ class Agent:
                 'active':bool(self.thread and self.thread.is_alive()),'session':self.session,
                 'remaining_s':max(0,int(self.deadline-time.monotonic()+.999)) if self.state=='countdown' else 0,
                 'actions_sent':self.actions,'decisions':self.decisions,'results_reported_by_model':self.confirmed,
-                'hp_fast':self.hp,'health_guard_ready':self.guard.armed,'inference_s':round(self.latency,2),
+                'hp_fast':self.hp,'health_guard_ready':self.guard.armed,'health_guard_source':getattr(self.guard,'source',None),'health_guard_region':self.guard.box.model_dump() if self.guard.box else None,'inference_s':round(self.latency,2),
                 'decision':self.last_decision,'pending_operation':self.journal.pending,'has_report':bool(self.report),
                 'hotkey_ready':self.hotkey_ready,'progress':self.progress,'phase':self.phase,'home':self.auto_home or self.settings.home,'work_area':self.work_area or self.settings.destination}
     def _state(self,state,note):
@@ -87,7 +88,7 @@ class Agent:
         if mode not in ('continuous','test','capture'):raise ValueError('modo inválido')
         with self.lock:
             self._idle();cfg=self.settings.model_copy(deep=True)
-            if mode=='test':cfg.activity='explore';cfg.max_actions=3;cfg.max_minutes=3
+            if mode=='test':cfg.activity='explore';cfg.max_actions=3;cfg.max_minutes=3;cfg.objective='Dar um pequeno passo em chão livre visível, longe do corpo do personagem e da interface. Não coletar nem combater neste teste.'
             if mode!='capture' and not cfg.observe_only:
                 if self.journal.pending:raise ValueError('operação de inventário pendente: confira o registro antes de iniciar outra sessão')
                 if cfg.activity not in EXECUTABLE:raise ValueError('atividade disponível para consulta e planejamento; execução específica ainda não habilitada. Use observação para analisar a tela.')
@@ -131,7 +132,7 @@ class Agent:
         temp=folder/'latest.tmp';temp.write_bytes(png);temp.replace(folder/'latest.png')
         self.latest=frame;return png
     def _run(self,mode,cfg,cancel):
-        desktop=None;source=None;history=[];began=time.monotonic();invalid=0;blocked=0;stalls=0;last_zone=None;last_signature=None;last_action_image=None
+        desktop=None;source=None;client=None;history=[];began=time.monotonic();invalid=0;blocked=0;stalls=0;last_zone=None;last_signature=None;last_action_image=None
         try:
             self.event('session_started','Nova sessão Albion.',mode=mode,settings=cfg.model_dump())
             if cancel.wait(max(0,self.deadline-time.monotonic())):raise InputCancelled('cancelado durante a contagem')
@@ -154,18 +155,21 @@ class Agent:
                 effective=self._effective_settings(cfg,last_zone,history)
                 context=self.knowledge.context(effective,last_zone);context['pending_operation']=self.journal.pending;context['session_phase']=self.phase
                 intervention=self.interventions;start_read=time.monotonic()
-                try:d=client.decide(png,effective,context,history)
-                except ValidationError as exc:
+                def stage_note(stage):
+                    if not cancel.is_set():self._state('reading_scene' if stage=='scene' else 'checking_target','Lendo personagem, vida e região…' if stage=='scene' else 'Conferindo se o destino está livre…' if stage=='verify_ground' else 'Localizando o destino da próxima ação…')
+                client.on_stage=stage_note
+                try:d=client.decide(png,effective,context,history,before.image,cancel)
+                except (ValidationError,GroundingRejected) as exc:
                     if cancel.is_set():raise InputCancelled('resposta cancelada')
-                    invalid+=1;self.event('model_response_rejected','Resposta inválida; nenhuma entrada enviada.',errors=exc.errors(include_input=False,include_context=False,include_url=False)[:8])
+                    invalid+=1;self.event('model_response_rejected','Resposta inválida; nenhuma entrada enviada.',errors=exc.errors(include_input=False,include_context=False,include_url=False)[:8] if isinstance(exc,ValidationError) else [{'msg':str(exc)}],model_steps=getattr(client,'last_trace',[]))
                     history.append({'result':'Resposta inválida. Uma ação exige cena playing, target compatível, caixa do destino e coordenadas dentro dela; dúvida exige wait.'})
-                    if invalid>=2:raise ValueError('Duas respostas inválidas da IA. Confira o relatório; nenhum clique dessas respostas foi enviado.')
+                    if invalid>=2:raise ValueError('A IA não forneceu uma ação válida em duas leituras. '+(str(exc) if isinstance(exc,GroundingRejected) else 'Campos obrigatórios de observação/destino não foram preenchidos. Confira as etapas no relatório.'))
                     continue
                 self.latency=time.monotonic()-start_read
                 if cancel.is_set():raise InputCancelled('resposta descartada após cancelamento')
                 invalid=0;self.decisions+=1;self.last_decision=d.model_dump();last_zone=d.zone or last_zone
                 self._update_phase(cfg,d,last_zone)
-                self.event('decision',d.reason,decision=d.model_dump(),latency_s=round(self.latency,3))
+                self.event('decision',d.reason,decision=d.model_dump(),latency_s=round(self.latency,3),model_steps=getattr(client,'last_trace',[]))
                 if self.journal.pending:
                     if not self.journal.reconcile(d):raise ValueError('Retorno da operação de inventário não foi confirmado. Registro preservado; confira antes de repetir.')
                     self.event('operation_confirmed','Retorno de inventário conferido.');self.confirmed+=1;history.append({'result':'operação de inventário confirmada'});continue
@@ -229,7 +233,7 @@ class Agent:
             if not self.emergency:self._state('stopped','Sessão interrompida; respostas pendentes descartadas.')
         except Exception as exc:
             if not cancel.is_set():self._state('blocked',str(exc))
-            self.event('failure',str(exc))
+            self.event('failure',str(exc),model_steps=getattr(client,'last_trace',[]))
         finally:
             cancel.set()
             if source:source.close()

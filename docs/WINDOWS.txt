@@ -1,4 +1,4 @@
-AUTOBOT ALBION 1.0.1 — WINDOWS X64 (EXPERIMENTAL)
+AUTOBOT ALBION 1.0.2 — WINDOWS X64 (EXPERIMENTAL)
 
 1. Feche o executável anterior e abra AutobotAlbion.exe.
 2. Selecione Albion Online — cliente real e clique Abrir painel.
@@ -17,7 +17,10 @@ EXECUÇÃO
 A sessão propõe e valida navegação, coleta, alvo PvE não jogador, habilidades prontas, loot, retorno e operações de inventário identificadas.
 Vida, carga, tier, canalização e regra de zona precisam de evidência; campos desconhecidos não viram zero.
 A região de trabalho e a cidade base podem ser propostas a partir da região reconhecida e das ligações estáticas permitidas.
-A calibração rápida da vida usa uma região indicada pela IA e duas leituras de pixels coerentes.
+A IA lê personagem e vida antes de propor a ação. Os campos de cada etapa são obrigatórios e o destino tem uma região explícita.
+Movimento exige também uma segunda análise da imagem e do recorte do ponto, confirmando chão livre.
+A calibração rápida localiza a barra vermelha com energia azul abaixo quando a vida lida está cheia, e exige duas leituras de pixels coerentes.
+O painel mostra a etapa em andamento. O relatório inclui duração e resposta de cada etapa do modelo.
 O atalho de cura rápida configurado só é armado depois de identificado como cura pronta.
 Operações de depósito/equipamento são registradas antes do arraste e só encerram com leitura de retorno. Se houver dúvida, confira o inventário no jogo antes de encerrar o registro no painel.
 

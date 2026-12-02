@@ -25,7 +25,7 @@ class SimulatedModel:
     def __init__(self,model='simulation'):self.model=model;self.count=0
     def check(self):return {'ready':True,'model':'Simulador local — sem IA real'}
     def pull(self,progress,cancel):progress({'status':'success'})
-    def decide(self,png,settings,context,history):
+    def decide(self,png,settings,context,history,raw_frame=None,cancel=None):
         time.sleep(.02);self.count+=1
         action='move' if settings.activity in ('explore','return','transport') else 'attack' if settings.activity in ('pve','dungeon') else 'gather'
         target={'move':'terrain','attack':'mob','gather':'resource'}[action]

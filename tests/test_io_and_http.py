@@ -70,12 +70,15 @@ def test_market_compression_server_isolation_cache_and_missing_prices():
 
 
 def test_ollama_is_local_schema_bound_and_rejects_cloud_alias():
-    c=OllamaClient();payloads=[]
-    def request(path,body,timeout):payloads.append(body);return io.BytesIO(json.dumps({'done':True,'response':decision().model_dump_json()}).encode())
+    from .test_compact_contract import scene_data,plan_data
+    from autobot.llm import image_payload
+    c=OllamaClient();payloads=[];responses=[scene_data(),plan_data(),dict(kind='ground',clear_ground=True,confidence=.99)]
+    def request(path,body,timeout):
+        payloads.append(body);return io.BytesIO(json.dumps({'done':True,'response':json.dumps(responses.pop(0))}).encode())
     c.request=request
     from autobot.settings import Settings
-    assert c.decide(b'png',Settings(),{},[]).action=='move'
-    assert payloads[0]['images']==['cG5n'] and isinstance(payloads[0]['format'],dict)
+    assert c.decide(image_payload(frame().image),Settings(activity='explore'),{},[]).action=='move'
+    assert isinstance(payloads[0]['format'],dict) and len(payloads[0]['images'])==3
     assert 'Albion' in payloads[0]['system']
     with pytest.raises(ValueError):OllamaClient('name:cloud')
 

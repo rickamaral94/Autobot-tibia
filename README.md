@@ -10,6 +10,10 @@ Baixe `AutobotAlbion.exe` nos Releases, abra **Albion Online — cliente real** 
 
 Configuração e logs ficam em `%LOCALAPPDATA%\AutobotAlbion`. O programa não faz login. A captura é da área cliente da janela, via MSS e Windows.Graphics.Capture. A última imagem é substituída; cada relatório contém até três imagens e os dez relatórios mais recentes são mantidos.
 
+## Correção 1.0.2
+
+Os relatórios da 1.0.1 mostraram captura válida e zero entradas: o modelo omitia a região do destino e a confirmação de personagem vivo. A leitura agora usa contratos menores com campos obrigatórios, separa observação e ação e verifica chão livre antes de retornar um movimento. A vida numérica é conferida com a localização da barra por pixels quando cheia. O painel mostra cada etapa e o relatório registra suas respostas e duração.
+
 ## Execução e cobertura
 
 | Área | Implementação desta versão |
