@@ -21,3 +21,13 @@ O ensaio estático não comprova movimento, coleta ou combate no cliente real. A
 A leitura adicional de status foi separada da região/minimapa: no replay, isso corrigiu energia (241/241), montaria e ausência de painel grande. A lista de habilidades prontas continuou incorreta na imagem montada; por isso, combate e habilidades exigem agora confirmação explícita de personagem sem montaria, mesmo quando a IA declara teclas prontas. Essa barreira tem teste próprio e não comprova reconhecimento geral de cooldowns.
 
 O replay completo do modo misto também produziu movimento e confirmação de chão, com as leituras de status separadas. Na CPU de teste, uma execução fria levou cerca de 92 s e seria recusada no fluxo real pelo limite de 45 s; o teste de política usou quadros estáticos com tempo renovado, sem simular uma sessão ao vivo. A suíte final desta correção tem 66 testes aprovados localmente.
+
+## Regressão de alvos e progresso 1.0.3
+
+O novo relatório de 02/12/2026 registra modo contínuo, oito entradas e parada por repetição sem progresso. A IA classificou o próprio personagem montado como madeira tier I nos pontos centrais (500,400) e (500,500). O caso foi reproduzido nos testes de decisão: verificação separada rejeita montaria/jogador e procura chão alternativo. Não se removeu o limite de tentativas.
+
+Os testes cobrem confirmação explícita do objeto, controle de desmontar, leitura de tier após inspeção sem clique, estado de montaria, memória de pontos alternados sem efeito, HUD sem movimento, recuperação com mais de três entradas, canalização e limite de tentativas. A inspeção preserva a idade da leitura inicial para o limite de 45 segundos; um tooltip próprio não reinicia esse prazo.
+
+O mesmo Ollama 0.40.19 e qwen3-vl:2b-instruct classificou o ponto de coleta errado da captura privada como montaria. Ensaios de imagens não enviam mouse/teclado nem comprovam coleta ou combate no cliente real.
+
+No ensaio focado do controle, a localização e a identificação visual foram feitas pelo modelo sobre a barra da captura privada, com o estado montado previamente conhecido: o modelo localizou o ícone de montaria e leu A. A transformação do recorte para a janela foi conferida sem enviar entrada. O estado conhecido nesse ensaio não substitui uma sessão ao vivo.

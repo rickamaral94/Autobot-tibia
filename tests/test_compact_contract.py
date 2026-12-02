@@ -4,7 +4,7 @@ import threading
 import numpy as np
 import pytest
 from pydantic import ValidationError
-from autobot.contracts import SceneRead,GameplayFacts,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,GroundCheck,compose
+from autobot.contracts import SceneRead,GameplayFacts,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,MountPlan,GroundCheck,TargetCheck,MountControlCheck,ResourceCheck,compose
 from autobot.llm import OllamaClient
 from autobot.errors import InputCancelled
 from autobot.policy import Policy
@@ -19,7 +19,7 @@ def scene_data(**extra):
 def plan_data(**extra):
     return {**dict(action='move',click_x=600,click_y=500,box_left=550,box_top=450,box_width=100,box_height=100,confidence=.99,reason='Empty ground to the right.'),**extra}
 
-@pytest.mark.parametrize('schema',[SceneRead,GameplayFacts,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,GroundCheck])
+@pytest.mark.parametrize('schema',[SceneRead,GameplayFacts,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,MountPlan,GroundCheck,TargetCheck,MountControlCheck,ResourceCheck])
 def test_every_model_field_is_explicitly_required(schema):
     contract=schema.model_json_schema()
     assert set(contract['required'])==set(contract['properties']) and '$defs' not in contract
@@ -37,6 +37,8 @@ def test_compact_reading_maps_crop_geometry_and_supplies_explicit_liveness(knowl
     assert d.dead is False and d.hp_percent==100
     assert d.hp_bar is None  # região física exige leitura de pixels, não um retângulo inventado
     assert d.target=='terrain' and d.target_box.x==550
+    assert 'separadamente' in Policy(Settings(activity='explore'),knowledge).check(d,frame(),frame())
+    d.target_verified=True
     assert Policy(Settings(activity='explore'),knowledge).check(d,frame(),frame()) is None
 
 def test_unknown_liveness_remains_unknown_and_is_still_blocked(knowledge):
@@ -77,12 +79,12 @@ def test_cancel_after_scene_read_does_not_request_action():
 def test_mount_or_player_target_is_replanned_before_any_action_is_returned():
     from autobot.llm import image_payload
     c=OllamaClient();calls=[]
-    replies=[scene_data(),plan_data(click_x=500,box_left=450),dict(kind='mount',clear_ground=True,confidence=.99),plan_data(),dict(kind='ground',clear_ground=True,confidence=.99)]
+    replies=[scene_data(),plan_data(),dict(kind='mount',clear_ground=True,confidence=.99),plan_data(click_x=750,box_left=700),dict(kind='ground',clear_ground=True,confidence=.99)]
     def request(path,body,timeout):
         calls.append(body);return io.BytesIO(json.dumps({'done':True,'response':json.dumps(replies.pop(0))}).encode())
     c.request=request
     d=c.decide(image_payload(frame().image),Settings(activity='explore'),{},[])
-    assert d.x==600 and len(calls)==5
+    assert d.x==750 and d.target_verified and len(calls)==5
     assert 'REJECTED POINT' in calls[3]['prompt']
 
 def test_pixel_bar_location_uses_red_health_with_blue_energy_and_requires_full_health():
@@ -98,16 +100,16 @@ def test_pixel_bar_location_uses_red_health_with_blue_energy_and_requires_full_h
     assert not HealthGuard().calibrate(half,f)
 
 
-def test_two_uncertain_ground_checks_return_no_action():
+def test_uncertain_ground_checks_and_failed_alternative_return_no_action():
     from autobot.contracts import GroundingRejected
     from autobot.llm import image_payload
     c=OllamaClient()
-    replies=[scene_data(),plan_data(),dict(kind='unknown',clear_ground=True,confidence=.99),plan_data(),dict(kind='player',clear_ground=True,confidence=.99)]
+    replies=[scene_data(),plan_data(),dict(kind='unknown',clear_ground=True,confidence=.99),plan_data(click_x=750,box_left=700),dict(kind='player',clear_ground=True,confidence=.99),plan_data(click_x=350,box_left=300),dict(kind='unknown',clear_ground=False,confidence=.99)]
     def request(*args,**kwargs):
         return io.BytesIO(json.dumps({'done':True,'response':json.dumps(replies.pop(0))}).encode())
     c.request=request
     with pytest.raises(GroundingRejected):c.decide(image_payload(frame().image),Settings(activity='explore'),{},[])
-    assert len(c.last_trace)==5
+    assert len(c.last_trace)==7
 
 
 def test_gameplay_read_preserves_unknown_load_and_explicit_combat_facts():
@@ -123,7 +125,7 @@ def test_gameplay_read_preserves_unknown_load_and_explicit_combat_facts():
 def test_continuous_mode_reads_status_separately_from_minimap():
     from autobot.llm import image_payload
     c=OllamaClient();calls=[]
-    facts=dict(energy_current=241,energy_max=241,load_percent=None,in_combat=False,gathering=False,mounted=True,panel='none',ready_keys=[])
+    facts=dict(energy_current=241,energy_max=241,load_percent=None,in_combat=False,gathering=False,mounted=False,panel='none',ready_keys=[])
     plan={**plan_data(),'target':'terrain','target_label':None,'target_is_player':None,'target_rank':'unknown',
           'resource_type':None,'resource_tier':None,'key':None,'key_is_heal':None}
     replies=[scene_data(),facts,plan,dict(kind='ground',clear_ground=True,confidence=.99)]
@@ -131,7 +133,7 @@ def test_continuous_mode_reads_status_separately_from_minimap():
         calls.append(body);return io.BytesIO(json.dumps({'done':True,'response':json.dumps(replies.pop(0))}).encode())
     c.request=request
     d=c.decide(image_payload(frame().image),Settings(activity='mixed'),{},[])
-    assert d.mounted is True and d.energy_percent==100 and d.panel=='none'
+    assert d.mounted is False and d.energy_percent==100 and d.panel=='none'
     assert set(calls[0]['format']['properties'])==set(SceneRead.model_fields)
     assert set(calls[1]['format']['properties'])==set(GameplayFacts.model_fields)
     assert [t['stage'] for t in c.last_trace]==['scene','status','action','verify_ground']

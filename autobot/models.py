@@ -40,6 +40,7 @@ class Decision(BaseModel):
     destination_box:Rect|None=None
     item_equipped:bool|None=None
     target_label:str|None=Field(default=None,max_length=150)
+    target_verified:bool=False
     target_box:Rect|None=None
     resource_type:Literal['wood','ore','hide','fiber','rock','crop']|None=None
     resource_tier:int|None=Field(default=None,ge=1,le=8)

@@ -41,6 +41,27 @@ class GroundCheck(Wire):
     clear_ground:bool
     confidence:float=Field(ge=0,le=1)
 
+class TargetCheck(Wire):
+    kind:Literal['ground','player','mount','mob','resource','loot','mount_control','ui','unknown']
+    confidence:float=Field(ge=0,le=1)
+
+class MountControlCheck(Wire):
+    icon:Literal['mount','weapon','boots','potion','food','lightning','other','unknown']
+    key_label:str|None=Field(max_length=5)
+    confidence:float=Field(ge=0,le=1)
+
+class ResourceCheck(Wire):
+    resource_type:Literal['wood','ore','hide','fiber','rock','crop']|None
+    tier:int|None=Field(ge=1,le=8)
+    tier_text:str|None=Field(max_length=20)
+    confidence:float=Field(ge=0,le=1)
+    @model_validator(mode='after')
+    def visible_tier(self):
+        if self.tier is not None:
+            roman=['I','II','III','IV','V','VI','VII','VIII'][self.tier-1]
+            if self.tier_text not in (roman,str(self.tier),'T'+str(self.tier)):raise ValueError('tier sem texto observado correspondente')
+        return self
+
 class GroundingRejected(ValueError):
     pass
 
@@ -59,6 +80,9 @@ class NavigationPlan(Wire):
         box=Rect(x=self.box_left,y=self.box_top,w=self.box_width,h=self.box_height)
         if self.action!='wait' and not (box.x<=self.click_x<=box.x+box.w and box.y<=self.click_y<=box.y+box.h):raise ValueError('clique fora da caixa observada')
         return self
+
+class MountPlan(NavigationPlan):
+    action:Literal['wait','mount']
 
 class GameplayPlan(NavigationPlan):
     action:Literal['wait','move','gather','attack','cast','loot','mount','retreat','open','close','harvest']
@@ -83,17 +107,18 @@ class InventoryPlan(GameplayPlan):
     item_equipped:bool|None
     operation_done:bool|None
 
-def compose(scene,plan):
+def compose(scene,plan,target_verified=False):
     """Mapeia campos fornecidos; não completa prova ausente nem fabrica uma caixa."""
     box=Rect(x=plan.box_left,y=plan.box_top,w=plan.box_width,h=plan.box_height) if plan.action!='wait' else None
     percent=100*scene.hp_current/scene.hp_max if scene.hp_current is not None and scene.hp_max is not None else None
     data=dict(scene=scene.scene,action=plan.action,target='none' if plan.action=='wait' else 'terrain',x=plan.click_x,y=plan.click_y,
         confidence=min(scene.confidence,plan.confidence),reason=plan.reason,zone=scene.zone_name,zone_color=scene.zone_color,
         hp_percent=percent,vitals_confidence=scene.vitals_confidence,hp_bar=None,energy_percent=None,load_percent=None,
-        dead=not scene.player_alive if scene.player_alive is not None else None,hostile_players=scene.hostile_players,target_box=box)
+        dead=not scene.player_alive if scene.player_alive is not None else None,hostile_players=scene.hostile_players,target_box=box,target_verified=target_verified)
     if isinstance(scene,GameplayRead):
         data.update(in_combat=scene.in_combat,gathering=scene.gathering,mounted=scene.mounted,panel=scene.panel,ready_keys=scene.ready_keys,load_percent=scene.load_percent,
             energy_percent=100*scene.energy_current/scene.energy_max if scene.energy_current is not None and scene.energy_max is not None and scene.energy_current<=scene.energy_max else None)
+    if isinstance(plan,MountPlan) and plan.action=='mount':data.update(target='ui',target_label='mount control')
     if isinstance(plan,GameplayPlan):
         for field in ('target','target_label','target_is_player','target_rank','resource_type','resource_tier','key','key_is_heal'):data[field]=getattr(plan,field)
     if isinstance(plan,InventoryPlan):

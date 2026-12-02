@@ -10,7 +10,7 @@ class SimulatedDesktop:
     def __init__(self):self.count=0;self.lock=threading.Lock();self.last_capture={'selected':'simulator'}
     def capture(self):
         with self.lock:
-            image=np.full((600,800,3),[50,80,60],dtype=np.uint8)
+            image=np.full((600,800,3),[50+self.count%3*20,80,60],dtype=np.uint8)
             image[6:18,8:168]=[200,20,20]
             image[270:330,360:440]=[70+self.count%5*20,130,60]
             image[450:500,100:200]=[110+self.count%6*15,90,50]
@@ -32,5 +32,5 @@ class SimulatedModel:
         return Decision(scene='playing',action=action,target=target,x=500,y=500,confidence=.99,reason='Ação sintética de teste, sem jogo real.',
             zone='Swamp Cross',zone_color='blue',hp_percent=100,vitals_confidence=.99,hp_bar=Rect(x=10,y=10,w=200,h=20),
             dead=False,hostile_players=False,target_is_player=False,target_label='Recurso de teste',target_rank='normal',
-            target_box=Rect(x=450,y=450,w=100,h=100),resource_type='wood',resource_tier=2,mounted=False,in_combat=False,gathering=False,
+            target_verified=True,target_box=Rect(x=450,y=450,w=100,h=100),resource_type='wood',resource_tier=2,mounted=False,in_combat=False,gathering=False,
             operation_done=True if history else None)

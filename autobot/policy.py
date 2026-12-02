@@ -11,6 +11,7 @@ class Policy:
         s=self.settings
         if d.scene!='playing' or d.dead is not False:return 'personagem conectado/vivo não confirmado'
         if d.action=='wait':return d.reason or 'IA pediu espera'
+        if (d.action in ('move','retreat','gather','harvest','attack','loot','mount') or d.action=='cast' and d.target=='mob') and not d.target_verified:return 'objeto do destino não foi confirmado separadamente'
         if d.confidence<.9:return 'confiança insuficiente para ação'
         if s.activity not in EXECUTABLE:return 'atividade com conhecimento e planejamento; executor específico ainda não validado'
         if before.window!=fresh.window:return 'janela ou escala mudou'
@@ -36,7 +37,7 @@ class Policy:
             'mixed':{'move','gather','attack','cast','loot','mount','retreat','open','close'},
             'gather':{'move','gather','loot','mount','retreat','open','close','cast'},
             'pve':{'move','attack','cast','loot','mount','retreat','open','close'},
-            'dungeon':{'move','attack','cast','loot','retreat','open','close'},
+            'dungeon':{'move','mount','attack','cast','loot','retreat','open','close'},
             'explore':{'move','mount','retreat','open','close'},
             'return':{'move','mount','retreat','open','close','deposit','cast'},
             'transport':{'move','mount','retreat','open','close'},
@@ -56,7 +57,9 @@ class Policy:
                 if d.target!='mob' and d.key_is_heal is not True:return 'habilidade fora de alvo só pode ser cura identificada'
                 if hp<s.retreat_hp and d.key_is_heal is not True:return 'vida baixa: habilidade proposta não é cura'
                 if time.monotonic()-self.last_keys.get(d.key,-1e9)<1:return 'intervalo mínimo entre habilidades'
+        if d.action=='mount' and d.mounted is None:return 'estado de montaria desconhecido; não alternar o controle'
         if d.action in ('gather','harvest'):
+            if d.mounted is not False:return 'coleta exige personagem confirmado sem montaria'
             resources=set(s.allowed_resources)|({'crop'} if s.activity=='farming' else set())
             if d.resource_type not in resources or d.resource_tier is None or d.resource_tier>s.max_resource_tier:return 'recurso/tier fora do perfil ou não confirmado'
             if d.in_combat is not False or d.gathering is not False:return 'estado de coleta/combate não confirmado'

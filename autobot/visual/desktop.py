@@ -145,6 +145,11 @@ class WindowDesktop:
             self._mouse.press(key)
             try:cancel.wait(.025)
             finally:self._mouse.release(key)
+    def hover(self,frame,x,y,cancel):
+        self._check(frame,cancel,x,y);self._ensure_input()
+        self._mouse.position=(frame.window['x']+x,frame.window['y']+y)
+        self._check(frame,cancel,x,y)
+
     def press(self,frame,key,cancel):
         if key not in {'q','w','e','r','d','f','1','2','space','esc'}:raise ValueError('tecla não permitida')
         self._check(frame,cancel);self._ensure_input()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 from collections import deque
+from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -15,7 +16,8 @@ from .models import Decision
 from .contracts import GroundingRejected
 from .policy import Policy,MutationJournal
 from .settings import Settings,EXECUTABLE
-from .vision import HealthGuard,distance
+from .vision import HealthGuard,distance,crop
+from .recovery import Recovery
 from .visual.desktop import WindowDesktop
 from . import __version__
 
@@ -59,7 +61,7 @@ class Agent:
         self.session='';self.state='idle';self.note='Pronto para iniciar no Albion Online.';self.deadline=0
         self.actions=0;self.decisions=0;self.confirmed=0;self.latest=None;self.last_decision=None;self.report=None;self.latency=0;self.phase='work';self.auto_home='';self.work_area=''
         self.guard=HealthGuard();self.hp=None;self.last_heal=-1e9;self.heal_armed=False;self.interventions=0;self.emergency=False
-        self.monitor=None;self.progress={};self._images=deque(maxlen=3);self.hotkey_ready=False
+        self.recovery=Recovery();self.monitor=None;self.progress={};self._images=deque(maxlen=3);self.hotkey_ready=False
     def install_hotkey(self):
         try:
             from pynput.keyboard import Listener,Key
@@ -72,7 +74,7 @@ class Agent:
             return {'version':__version__,'game':'Albion Online','server':self.settings.server,'state':self.state,'note':self.note,
                 'active':bool(self.thread and self.thread.is_alive()),'session':self.session,
                 'remaining_s':max(0,int(self.deadline-time.monotonic()+.999)) if self.state=='countdown' else 0,
-                'actions_sent':self.actions,'decisions':self.decisions,'results_reported_by_model':self.confirmed,
+                'recovery_attempts':self.recovery.failures,'actions_sent':self.actions,'decisions':self.decisions,'results_reported_by_model':self.confirmed,
                 'hp_fast':self.hp,'health_guard_ready':self.guard.armed,'health_guard_source':getattr(self.guard,'source',None),'health_guard_region':self.guard.box.model_dump() if self.guard.box else None,'inference_s':round(self.latency,2),
                 'decision':self.last_decision,'pending_operation':self.journal.pending,'has_report':bool(self.report),
                 'hotkey_ready':self.hotkey_ready,'progress':self.progress,'phase':self.phase,'home':self.auto_home or self.settings.home,'work_area':self.work_area or self.settings.destination}
@@ -93,7 +95,7 @@ class Agent:
                 if self.journal.pending:raise ValueError('operação de inventário pendente: confira o registro antes de iniciar outra sessão')
                 if cfg.activity not in EXECUTABLE:raise ValueError('atividade disponível para consulta e planejamento; execução específica ainda não habilitada. Use observação para analisar a tela.')
             self.session=secrets.token_hex(12);self.cancel=threading.Event();self.emergency=False;self.actions=0;self.decisions=0;self.confirmed=0
-            self.latest=None;self.last_decision=None;self.report=None;self._images.clear();self.guard=HealthGuard();self.hp=None;self.heal_armed=False;self.interventions=0;self.phase='work';self.auto_home=cfg.home;self.work_area=cfg.destination
+            self.recovery=Recovery();self.latest=None;self.last_decision=None;self.report=None;self._images.clear();self.guard=HealthGuard();self.hp=None;self.heal_armed=False;self.interventions=0;self.phase='work';self.auto_home=cfg.home;self.work_area=cfg.destination
             self.deadline=time.monotonic()+cfg.startup_delay_s;self._state('countdown','Use Alt+Tab para deixar Albion Online em primeiro plano.')
             self.thread=threading.Thread(target=self._run,args=(mode,cfg,self.cancel),daemon=True,name='albion-agent');self.thread.start()
             return self.status()
@@ -132,7 +134,7 @@ class Agent:
         temp=folder/'latest.tmp';temp.write_bytes(png);temp.replace(folder/'latest.png')
         self.latest=frame;return png
     def _run(self,mode,cfg,cancel):
-        desktop=None;source=None;client=None;history=[];began=time.monotonic();invalid=0;blocked=0;stalls=0;last_zone=None;last_signature=None;last_action_image=None
+        desktop=None;source=None;client=None;history=[];began=time.monotonic();invalid=0;blocked=0;last_zone=None
         try:
             self.event('session_started','Nova sessão Albion.',mode=mode,settings=cfg.model_dump())
             if cancel.wait(max(0,self.deadline-time.monotonic())):raise InputCancelled('cancelado durante a contagem')
@@ -152,11 +154,28 @@ class Agent:
                 png=self._keep_frame(before)
                 if mode=='capture':self._state('capture_ready','Imagem do Albion capturada. Confira a prévia ou o relatório.');break
                 self._state('thinking','Lendo a tela e escolhendo a próxima ação. A latência depende do modelo e do PC.')
+                outcome=self.recovery.observe(before)
+                if outcome:
+                    self.event('action_unconfirmed' if outcome['result']=='unconfirmed' else 'world_observation','Sem progresso observável; procurando outro destino.' if outcome['result']=='unconfirmed' else 'Comparação visual após a entrada.',**outcome)
+                    if outcome['result']=='unconfirmed':history.append({'result':'A entrada anterior não teve progresso observável. Evitar esse ponto e procurar outro chão confirmado.'})
+                    if self.recovery.failures>=5:raise ValueError('Cinco tentativas sem progresso observável, incluindo destinos alternativos. Confira foco, controles e caminho no relatório.')
                 effective=self._effective_settings(cfg,last_zone,history)
-                context=self.knowledge.context(effective,last_zone);context['pending_operation']=self.journal.pending;context['session_phase']=self.phase
+                context=self.knowledge.context(effective,last_zone);context['pending_operation']=self.journal.pending;context['session_phase']=self.phase;context['recovery']=self.recovery.context()
                 intervention=self.interventions;start_read=time.monotonic()
                 def stage_note(stage):
-                    if not cancel.is_set():self._state('reading_scene' if stage in ('scene','status') else 'checking_target','Lendo personagem, vida e região…' if stage=='scene' else 'Lendo montaria, painéis e habilidades…' if stage=='status' else 'Conferindo se o destino está livre…' if stage=='verify_ground' else 'Localizando o destino da próxima ação…')
+                    if not cancel.is_set():self._state('reading_scene' if stage in ('scene','status') else 'checking_target','Lendo personagem, vida e região…' if stage=='scene' else 'Lendo montaria, painéis e habilidades…' if stage=='status' else 'Conferindo se o destino está livre…' if stage=='verify_ground' else 'Conferindo o objeto e o tier do destino…' if stage in ('verify_target','verify_resource') else 'Localizando o destino da próxima ação…')
+                def inspect_target(plan):
+                    current,cseq=source.get(after=seq)
+                    from .models import Rect
+                    box=Rect(x=plan.box_left,y=plan.box_top,w=plan.box_width,h=plan.box_height)
+                    if current.window!=before.window or time.monotonic()-before.captured_at>45 or distance(before.image,current.image)>.12 or distance(crop(before.image,box),crop(current.image,box))>.16:raise GroundingRejected('O alvo mudou antes da inspeção visual.')
+                    self._state('inspecting_target','Conferindo o rótulo do recurso, sem clicar…')
+                    with self.input_lock:desktop.hover(current,*current.client_point(plan.click_x,plan.click_y),cancel)
+                    if cancel.wait(.7):raise InputCancelled('inspeção cancelada')
+                    inspected,_=source.get(after=cseq);self._keep_frame(inspected)
+                    self.event('target_inspected','Ponteiro posicionado para ler o recurso; nenhum clique enviado.',x=plan.click_x,y=plan.click_y)
+                    return inspected
+                client.inspect_target=inspect_target
                 client.on_stage=stage_note
                 try:d=client.decide(png,effective,context,history,before.image,cancel)
                 except (ValidationError,GroundingRejected) as exc:
@@ -165,6 +184,10 @@ class Agent:
                     history.append({'result':'Resposta inválida. Uma ação exige cena playing, target compatível, caixa do destino e coordenadas dentro dela; dúvida exige wait.'})
                     if invalid>=2:raise ValueError('A IA não forneceu uma ação válida em duas leituras. '+(str(exc) if isinstance(exc,GroundingRejected) else 'Campos obrigatórios de observação/destino não foram preenchidos. Confira as etapas no relatório.'))
                     continue
+                inspected=getattr(client,'inspection_frame',None)
+                if inspected is not None:
+                    # Mantém a idade da leitura original; só troca a imagem pela inspeção feita sem clique.
+                    before=replace(before,image=inspected.image)
                 self.latency=time.monotonic()-start_read
                 if cancel.is_set():raise InputCancelled('resposta descartada após cancelamento')
                 invalid=0;self.decisions+=1;self.last_decision=d.model_dump();last_zone=d.zone or last_zone
@@ -177,6 +200,12 @@ class Agent:
                 if cfg.observe_only:
                     self._state('observing',d.reason);history.append({'observation':d.model_dump(),'result':'observação sem entradas'});history=history[-6:]
                     if cancel.wait(1):raise InputCancelled('observação cancelada')
+                    continue
+                if d.action=='wait' and d.gathering is True:
+                    self.recovery=Recovery();blocked=0
+                    self._state('gathering','Coleta em andamento; aguardando sem repetir clique.')
+                    self.event('channel_wait','Canalização de coleta observada; nenhuma entrada enviada.')
+                    if cancel.wait(.5):raise InputCancelled('sessão cancelada')
                     continue
                 if mode=='test' and d.action not in ('move','wait'):
                     blocked+=1;history.append({'result':'Teste curto aceita apenas move ou wait.'})
@@ -192,6 +221,8 @@ class Agent:
                 policy=getattr(self,'_policy',None)
                 if policy is None or policy.settings.activity!=effective.activity:self._policy=policy=Policy(effective,self.knowledge)
                 blocker=policy.check(d,before,fresh,self.hp if self.guard.armed else None)
+                if not blocker and self.recovery.rejects(d):blocker='destino recente sem efeito; precisa procurar outro ponto'
+                if not blocker and context['recovery']['navigation_only'] and d.action not in ('move','retreat','wait'):blocker='recuperação exige outro passo confirmado antes de repetir interação'
                 if blocker:
                     self._state('reassessing',blocker);self.event('blocked',blocker)
                     history.append({'result':blocker});history=history[-6:];blocked+=1
@@ -199,10 +230,6 @@ class Agent:
                     if cancel.wait(.5):raise InputCancelled('sessão cancelada')
                     continue
                 blocked=0
-                signature=(d.action,d.target_label,last_zone,d.x//50,d.y//50)
-                if signature==last_signature and last_action_image is not None and distance(last_action_image,fresh.image)<.012 :stalls+=1
-                else:stalls=0
-                if stalls>=2:raise ValueError('Ação repetida sem progresso observável. Sessão interrompida para evitar um ciclo.')
                 self._state('acting',d.reason)
                 self.event('action_attempted',d.reason,action=d.action,target=d.target,x=d.x,y=d.y)
                 with self.input_lock:
@@ -224,10 +251,10 @@ class Agent:
                     self.actions+=1
                 self.event('action_sent',d.reason,action=d.action,target=d.target,label=d.target_label,x=d.x,y=d.y)
                 history.append({'action':d.model_dump(),'result':'entrada enviada; conclusão ainda não confirmada'});history=history[-6:]
-                last_signature=signature;last_action_image=fresh.image
+                self.recovery.sent(d,fresh)
                 if cancel.wait(1):raise InputCancelled('sessão cancelada')
             else:
-                if not cancel.is_set():self._state('finished','Limite configurado de tempo ou ações atingido.')
+                if not cancel.is_set():self._state('finished','Teste de movimento concluído: três passos. Use Iniciar sessão contínua para continuar jogando.' if mode=='test' and self.actions>=3 else 'Limite configurado de tempo ou ações atingido.')
         except InputFocusLost as exc:self._state('paused','Foco/posição da janela mudou: '+str(exc))
         except InputCancelled:
             if not self.emergency:self._state('stopped','Sessão interrompida; respostas pendentes descartadas.')

@@ -1,11 +1,12 @@
-AUTOBOT ALBION 1.0.2 — WINDOWS X64 (EXPERIMENTAL)
+AUTOBOT ALBION 1.0.3 — WINDOWS X64 (EXPERIMENTAL)
 
 1. Feche o executável anterior e abra AutobotAlbion.exe.
 2. Selecione Albion Online — cliente real e clique Abrir painel.
 3. O padrão é Américas. Confira a atividade, o limite de sessão e os botões de movimento/ataque.
 4. O Ollama e o modelo de visão já instalados são reaproveitados. Use Verificar modelo.
 5. Entre no personagem. Use Diagnosticar captura para conferir a imagem antes de executar a sessão.
-6. Iniciar sessão dá oito segundos para Alt+Tab e executa continuamente até um limite, parada ou bloqueio explícito.
+6. Iniciar sessão contínua dá oito segundos para Alt+Tab e executa continuamente até um limite, parada ou bloqueio explícito.
+O botão Teste de 3 passos é apenas diagnóstico e encerra após três movimentos.
 7. Use Parar, F12 ou EMERGÊNCIA para cancelar novas entradas. Respostas atrasadas não autorizam cliques após a parada.
 
 Dados: %LOCALAPPDATA%\AutobotAlbion
@@ -40,3 +41,10 @@ IMAGENS E LOGS
 A captura não cria prints na pasta do jogo. O arquivo latest.png próprio do aplicativo é substituído.
 Relatórios têm até três imagens; são mantidos os dez relatórios mais recentes criados pelo aplicativo.
 Baixar relatório e Exportar página JSON geram arquivos locais. Não há envio automático para terceiros.
+
+CORRECAO 1.0.3
+Interacoes em recursos, criaturas e montaria passam por conferencia separada do objeto. O proprio corpo/montaria nao pode autorizar coleta.
+O controle visual de montar/desmontar e localizado em recorte da barra e confirmado antes do clique. Coleta requer personagem sem montaria e tipo/tier legiveis.
+A inspecao de recurso move apenas o ponteiro para buscar um rotulo visivel; nao envia clique.
+Destinos sem efeito sao excluidos temporariamente; a sessao procura outro chao confirmado antes de repetir a atividade. Cinco tentativas sem progresso ainda param com motivo explicito.
+Coleta em andamento aguarda sem interromper a canalizacao. O painel distingue sessao continua de teste com tres passos.

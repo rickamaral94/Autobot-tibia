@@ -10,9 +10,11 @@ Baixe `AutobotAlbion.exe` nos Releases, abra **Albion Online — cliente real** 
 
 Configuração e logs ficam em `%LOCALAPPDATA%\AutobotAlbion`. O programa não faz login. A captura é da área cliente da janela, via MSS e Windows.Graphics.Capture. A última imagem é substituída; cada relatório contém até três imagens e os dez relatórios mais recentes são mantidos.
 
-## Correção 1.0.2
+## Correção 1.0.3
 
-Os relatórios da 1.0.1 mostraram captura válida e zero entradas: o modelo omitia a região do destino e a confirmação de personagem vivo. A leitura agora usa contratos menores com campos obrigatórios, separa observação e ação e verifica chão livre antes de retornar um movimento. A vida numérica é conferida com a localização da barra por pixels quando cheia. O painel mostra cada etapa e o relatório registra suas respostas e duração.
+O relatório da 1.0.2 mostrou cliques de coleta sobre a própria montaria, seguidos de parada por repetição. Propostas de interação agora precisam de confirmação separada do objeto no ponto: uma montaria não autoriza coleta. O controle de desmontar é localizado em um recorte da barra e confirmado antes de receber um clique. Recursos exigem leitura do tipo e do tier visível; o ponteiro pode ser posicionado para inspecionar o rótulo, sem clicar.
+
+Se uma entrada não altera o mundo de forma observável, o destino fica temporariamente excluído e o agente procura outro passo em chão confirmado. Alternar dois pontos não apaga essa memória. Mudança de relógio/HUD não comprova movimento, e canalização observada aguarda sem repetição. Cinco tentativas sem progresso ainda encerram a sessão com motivo explícito. **Teste de 3 passos** termina após três cliques; **Iniciar sessão contínua** usa os limites configurados.
 
 ## Execução e cobertura
 
