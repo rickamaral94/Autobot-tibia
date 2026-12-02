@@ -16,6 +16,7 @@ from PIL import Image
 from ..core.commands import InputCancelled, InputFocusLost
 from ..core.eventlog import redact, redact_text
 from ..runtime import RuntimeBusy
+from .. import __version__
 from .desktop import WaitingForGame
 from .ollama import DEFAULT_MODEL, OllamaClient, image_payload
 
@@ -168,10 +169,10 @@ class VisualService:
         except Exception as exc:state,note='failed',redact_text(exc)
         finally:
             event('finished',state=state,note=note,clicks=self._clicks)
-            report={'format':'autobot.visual.v1','app_version':'0.3.11','session':session,
+            report={'format':'autobot.visual.v1','app_version':__version__,'session':session,
                 'created_at':datetime.now(timezone.utc).isoformat(),'mode':'local_navigation_test',
                 'model':client.model,'goal':goal,'metadata':metadata,'result':state,'note':note,
-                'clicks_sent':self._clicks,'events':events,
+                'clicks_sent':self._clicks,'events':events,'capture_diagnostics':getattr(desktop,'last_capture',{}),
                 'limits':{'max_clicks':3,'max_turns':6,'max_response_age_s':self.max_age_s},
                 'verification_note':'Avaliação do modelo; não equivale a validação independente de movimento ou caça.'}
             self._save_report(session,report,images,state,note)
@@ -202,6 +203,45 @@ class VisualService:
                 args=(self._id,self.cancel,client,desktop,goal,self.metadata()),
                 name='autobot-full-visual',daemon=True)
             self._thread.start();return self.status()
+
+    def start_capture(self,delay_s=8):
+        with self.lock:
+            self._can_start();desktop=self.desktop_factory()
+            self._full=None;self._mode='capture_diagnostic';self._id=secrets.token_hex(12)
+            self.cancel=threading.Event();self._deadline=time.monotonic()+delay_s
+            self._update('countdown',f'Diagnóstico em {delay_s:g}s. Use Alt+Tab para o Tibia.',
+                         _clicks=0,_report=None,_decision=None)
+            self._thread=threading.Thread(target=self._run_capture,
+                args=(self._id,self.cancel,desktop,self.metadata()),name='autobot-capture-diagnostic',daemon=True)
+            self._thread.start();return self.status()
+
+    def _run_capture(self,session,cancel,desktop,metadata):
+        images=[];events=[];state,note='failed','Captura não concluída.'
+        try:
+            if cancel.wait(max(0,self._deadline-time.monotonic())):raise InputCancelled('Diagnóstico cancelado antes da captura.')
+            deadline=time.monotonic()+30
+            while True:
+                if cancel.is_set():raise InputCancelled('Diagnóstico cancelado.')
+                self._update('capturing','Verificando os métodos de captura do Windows; nenhum comando será enviado.')
+                try:frame=desktop.capture()
+                except WaitingForGame as exc:
+                    self._update('waiting_focus',str(exc))
+                    if time.monotonic()>=deadline:raise ValueError('Janela do personagem não ficou disponível em 30s.')
+                    if cancel.wait(.25):raise InputCancelled('Diagnóstico cancelado.')
+                    continue
+                if cancel.is_set():raise InputCancelled('Diagnóstico cancelado após a captura.')
+                images.append(image_payload(frame.image))
+                events.append({'kind':'capture','window':frame.window,'resolution':list(frame.image.shape[1::-1])})
+                state,note='capture_ready','O Windows forneceu uma imagem não preta. Confira a imagem no relatório antes do teste de deslocamento.'
+                break
+        except (InputCancelled,InputFocusLost) as exc:state,note='cancelled',str(exc)
+        except Exception as exc:state,note='failed',redact_text(exc)
+        report={'format':'autobot.capture.v1','app_version':__version__,'session':session,
+                'created_at':datetime.now(timezone.utc).isoformat(),'mode':'capture_diagnostic',
+                'metadata':metadata,'result':state,'note':note,'events':events,'clicks_sent':0,
+                'capture_diagnostics':getattr(desktop,'last_capture',{}),
+                'verification_note':'Imagem não preta não comprova reconhecimento do Tibia ou capacidade de jogar.'}
+        self._save_report(session,report,images,state,note)
 
     def read_report(self,session):
         with self.lock:

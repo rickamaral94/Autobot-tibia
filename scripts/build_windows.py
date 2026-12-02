@@ -24,7 +24,7 @@ def main():
         "--add-data", f"{ROOT / 'autobot' / 'ui' / 'static'};autobot/ui/static",
         "--add-data", f"{ROOT / 'autobot' / 'knowledge' / 'data'};autobot/knowledge/data",
         "--hidden-import", "pynput.keyboard._win32", "--hidden-import", "pynput.mouse._win32",
-        "--hidden-import", "mss.windows", "--collect-submodules", "pydantic",
+        "--hidden-import", "mss.windows", "--collect-all", "windows_capture", "--collect-submodules", "pydantic",
     ])
     dist = ROOT / "dist"
     shutil.copy2(ROOT / "docs" / "WINDOWS.txt", dist / "LEIA-ME.txt")
