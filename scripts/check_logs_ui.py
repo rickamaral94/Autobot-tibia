@@ -202,7 +202,7 @@ def main():
                     assert r['mode']=='autobot_full_controller' and r['result']=='blocked_profile'
                 page.screenshot(path=str(output/'visual-session.png'),full_page=True)
                 page.locator('#vSource').select_option('tibia_screenshots')
-                page.locator('#vDirectory').fill(str(output))
+                page.locator('#vDirectory').fill(str(output.resolve()))
                 page.locator('#vSourceSave').click()
                 page.wait_for_function("document.querySelector('#vSourceStatus').textContent.includes('Fonte salva')")
                 assert srv.capture_options.source=='tibia_screenshots'
