@@ -19,3 +19,5 @@ O mesmo Ollama 0.40.19 e qwen3-vl:2b-instruct foram executados em CPU sobre uma 
 O ensaio estático não comprova movimento, coleta ou combate no cliente real. A política continua descartando decisões com mais de 45 segundos, mudança de janela/cena/destino ou alvo não confirmado. O tempo de CPU deste replay não é medição da máquina do usuário.
 
 A leitura adicional de status foi separada da região/minimapa: no replay, isso corrigiu energia (241/241), montaria e ausência de painel grande. A lista de habilidades prontas continuou incorreta na imagem montada; por isso, combate e habilidades exigem agora confirmação explícita de personagem sem montaria, mesmo quando a IA declara teclas prontas. Essa barreira tem teste próprio e não comprova reconhecimento geral de cooldowns.
+
+O replay completo do modo misto também produziu movimento e confirmação de chão, com as leituras de status separadas. Na CPU de teste, uma execução fria levou cerca de 92 s e seria recusada no fluxo real pelo limite de 45 s; o teste de política usou quadros estáticos com tempo renovado, sem simular uma sessão ao vivo. A suíte final desta correção tem 66 testes aprovados localmente.
