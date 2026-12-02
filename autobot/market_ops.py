@@ -147,7 +147,11 @@ class MarketRunner:
         record={'item_id':self.current.family,'exact_variant':self.current.exact_id,'source_family_count':family_count,'quantity':quote['quantity'],'source_count':quote['owned_count'],'unit_price':quote['unit_price'],'net_silver':quote['net_silver'],'silver_before':quote['wallet']}
         self.journal.begin(record)
         self.ops.agent.event('sale_prepared','Venda imediata de matéria-prima conferida e registrada.',quote=record)
-        self.ops.click(fields.sell_button,label=values['sell_button'],note='Enviar venda imediata previamente conferida.',reference=fresh)
+        try:
+            self.ops.click(fields.sell_button,label=values['sell_button'],note='Enviar venda imediata previamente conferida.',reference=fresh,before_input=self.journal.mark_sent)
+        except Exception:
+            # Só libera tentativa cujo envio não chegou a ser chamado. Backend incerto preserva sent_pending.
+            self.journal.cancel_prepared();raise
         for _ in range(4):
             self.ops.pause(.8);after,_=self.ops.frame()
             after_wallet=literal_integer(self.ops.read_box(after,fields.wallet));after_count=literal_integer(self.ops.read_box(after,fields.owned_count))

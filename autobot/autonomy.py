@@ -23,6 +23,8 @@ class OwnedItem:
     durability:float|None=None
     item_power:float|None=None
     confirmed:bool=False
+    page:int=0
+    bag_index:int|None=None
 
 @dataclass
 class Inventory:
@@ -112,7 +114,7 @@ class GearPlanner:
             if slot=='tool':continue # Ferramenta na mochila basta; não troca a arma por um machado de guerra.
             if item.equipped_slot!=slot:
                 dest=inventory.equipment_slots.get(slot)
-                if dest:changes.append({'family':item.family,'source':item.box.model_dump(),'destination':dest.model_dump(),'slot':slot})
+                if dest:changes.append({'family':item.family,'source_page':item.page,'source':item.box.model_dump(),'destination':dest.model_dump(),'slot':slot})
                 else:missing.append('slot de equipamento '+slot)
         return {'tool_tier':min(tier,int(self.k.by_id[selected['tool'].family]['tier'])) if 'tool' in selected else None,'selected':{s:o.family for s,o in selected.items()},'changes':changes,'missing':missing,'ready':not missing and not changes}
 
@@ -201,6 +203,8 @@ class SaleJournal:
         try:self.pending=json.loads(self.path.read_text()) if self.path.exists() else None
         except (ValueError,OSError):self.pending={'invalid':True}
         if self.pending is not None and not isinstance(self.pending,dict):self.pending={'invalid':True}
+        # prepared é persistido antes das conferências finais; sem mark_sent não houve chamada de entrada.
+        if self.pending and self.pending.get('phase')=='prepared':self.pending=None;self.save()
     def save(self):
         tmp=self.path.with_suffix('.tmp');tmp.write_text(json.dumps(self.pending,ensure_ascii=False),encoding='utf-8');tmp.replace(self.path)
     def begin(self,quote):
@@ -208,7 +212,13 @@ class SaleJournal:
         required=('item_id','quantity','source_count','unit_price','net_silver','silver_before')
         if any(quote.get(k) is None for k in required):raise ValueError('cotação/quantidade/prata incompleta')
         if quote['quantity']<=0 or quote['source_count']<quote['quantity'] or quote['unit_price']<=0 or quote['net_silver']<=0:raise ValueError('cotação inválida')
-        self.pending={k:quote[k] for k in required};self.pending['source_family_count']=quote.get('source_family_count');self.pending['exact_variant']=quote.get('exact_variant');self.save()
+        self.pending={k:quote[k] for k in required};self.pending['source_family_count']=quote.get('source_family_count');self.pending['exact_variant']=quote.get('exact_variant');self.pending['phase']='prepared';self.save()
+    def mark_sent(self):
+        if not self.pending or self.pending.get('phase')!='prepared':raise ValueError('venda não preparada ou já enviada')
+        self.pending['phase']='sent_pending';self.save()
+    def cancel_prepared(self):
+        if self.pending and self.pending.get('phase')=='prepared':self.pending=None;self.save();return True
+        return False
     def reconcile(self,item_id,count,silver,scope='dialog'):
         p=self.pending
         if not p:return True

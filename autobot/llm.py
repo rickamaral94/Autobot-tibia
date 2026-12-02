@@ -97,6 +97,10 @@ class OllamaClient:
             'zone_name: read the text UNDER the minimap in image 3. zone_color is the COLOR OF THE DIAMOND immediately before that text, not the map background. '
             'hostile_players means a visibly hostile/flagged player, not merely another player nearby. Do not invent facts from absent fields.')
         scene=self._generate(read_images,instructions,SceneRead,'scene',cancel)
+        zone_probe=getattr(self,'zone_probe',None)
+        if zone_probe:
+            native_zone=zone_probe(raw_frame if raw_frame is not None else __import__('numpy').asarray(original))
+            if native_zone:scene=scene.model_copy(update={'zone_name':native_zone,'zone_color':'unknown'})
         if scene.scene!='playing' or scene.player_alive is not True:
             return compose(scene,NavigationPlan(action='wait',click_x=0,click_y=0,box_left=0,box_top=0,box_width=1,box_height=1,confidence=scene.confidence,reason='Personagem vivo/conectado não confirmado.'))
         if not nav or recovering:
@@ -110,7 +114,7 @@ class OllamaClient:
                 'Unknown numbers/booleans=null; unknown ability readiness=[]. Read facts, no inference from absence.',GameplayFacts,'status',cancel)
             scene=GameplayRead.model_validate({**scene.model_dump(),**facts.model_dump()})
         directive=context.get('director')
-        wanted=directive.get('desired_mount') if directive else (False if getattr(scene,'mounted',None) is True and settings.activity in ('mixed','gather','pve','dungeon','farming') else None)
+        wanted=(None if directive.get('mount_managed') else directive.get('desired_mount')) if directive else (False if getattr(scene,'mounted',None) is True and settings.activity in ('mixed','gather','pve','dungeon','farming') else None)
         critical_probe=getattr(self,'critical_probe',None)
         if directive and critical_probe:
             critical=critical_probe(raw_frame if raw_frame is not None else __import__('numpy').asarray(original))

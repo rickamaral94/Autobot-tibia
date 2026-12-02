@@ -17,7 +17,7 @@ def main():
     if sys.platform!='win32':raise SystemExit('exige Windows')
     root=tk.Tk();root.title('Albion Online');root.geometry('800x600+100+100')
     canvas=tk.Canvas(root,bg='#607080',highlightthickness=0);canvas.pack(fill='both',expand=True);canvas.create_rectangle(300,200,500,400,fill='#009050')
-    right=[];left=[];keys=[];canvas.bind('<Button-3>',lambda e:right.append((e.x,e.y)));canvas.bind('<Button-1>',lambda e:left.append((e.x,e.y)));root.bind('<KeyPress-q>',lambda e:keys.append('q'))
+    right=[];left=[];keys=[];wheel=[];canvas.bind('<MouseWheel>',lambda e:wheel.append(e.delta));canvas.bind('<Button-3>',lambda e:right.append((e.x,e.y)));canvas.bind('<Button-1>',lambda e:left.append((e.x,e.y)));root.bind('<KeyPress-q>',lambda e:keys.append('q'))
     try:
         root.update();root.lift();root.focus_force();root.update()
         u=ctypes.WinDLL('user32',use_last_error=True);u.FindWindowW.argtypes=[wintypes.LPCWSTR,wintypes.LPCWSTR];u.FindWindowW.restype=wintypes.HWND;u.SetForegroundWindow.argtypes=[wintypes.HWND];u.SetForegroundWindow(u.FindWindowW(None,'Albion Online'))
@@ -42,10 +42,12 @@ def main():
         end=time.monotonic()+2
         while (not right or not left or not keys) and time.monotonic()<end:root.update();time.sleep(.01)
         assert right==[(400,300)] and left==[(400,300)] and keys==['q'],(right,left,keys)
+        d.scroll(frame,400,300,-1,threading.Event());root.update()
+        assert wheel and wheel[-1]<0,wheel
         root.geometry('820x600+100+100');root.update()
         try:d.click(frame,400,300,'right',threading.Event())
         except InputFocusLost:pass
         else:raise AssertionError('resize não invalidou quadro')
-        print(json.dumps({'hover_without_click':True,'mss_client_capture':True,'wgc_fallback':True,'left_click_received':True,'right_click_received':True,'ability_key_received':True,'cancel_blocks_input':True,'resize_blocks_input':True,'scope':'synthetic window, not actual Albion gameplay'}))
+        print(json.dumps({'scroll_received':True,'hover_without_click':True,'mss_client_capture':True,'wgc_fallback':True,'left_click_received':True,'right_click_received':True,'ability_key_received':True,'cancel_blocks_input':True,'resize_blocks_input':True,'scope':'synthetic window, not actual Albion gameplay'}))
     finally:root.destroy()
 if __name__=='__main__':main()

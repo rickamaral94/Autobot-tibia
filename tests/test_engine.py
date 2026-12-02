@@ -134,11 +134,12 @@ def test_real_managed_start_with_heavy_load_and_partial_bag_chooses_return_befor
         def ensure_mount(self,target,director):captured['mount_target']=target
         def audit(self):raise ValueError('inventory layout is not completely readable')
         def close_inventory(self):captured['inventory_closed']=True
+        def read_zone(self,image):return None
     monkeypatch.setattr(engine,'SessionOps',Ops);monkeypatch.setattr(engine,'minimap_hint',lambda *a:None)
     cfg=Settings(activity='mixed',allowed_resources=['wood'])
     a=engine.Agent(tmp_path,knowledge,cfg,desktop_factory=Desktop,client_factory=Client)
     a.session='a'*24;a._run('continuous',cfg,a.cancel)
-    assert captured['mount_target'] is True and captured['inventory_closed']
+    assert captured['mount_target'] is True and 'inventory_closed' not in captured
     assert captured['activity']=='return' and captured['destination']=='Lymhurst'
     assert captured['context']['director']['goal']['purpose']=='sell'
     assert captured['context']['director']['desired_mount'] is True

@@ -32,7 +32,10 @@ def setup_sale(tmp_path,k,changed=False,wrong_item=False,unconfirmed=False):
             if key=='owned_count':return '5'
             if key=='wallet':return '1000' if unconfirmed else '2800'
         return texts[key]
-    click=Mock(side_effect=lambda *a,**kw:state.update(sold=True))
+    def send(*a,**kw):
+        if kw.get('before_input'):kw['before_input']()
+        state.update(sold=True)
+    click=Mock(side_effect=send)
     ops=SimpleNamespace(agent=agent,cancel=None,client=SimpleNamespace(_generate=lambda *a:f),frame=lambda:(frame(),0),read_box=read_box,
         resolver=ItemResolver(k),click=click,pause=lambda s:None,state=lambda *a:None)
     runner=MarketRunner(ops,director,tmp_path/'sale.json');runner.current=o;runner._view=lambda:MarketView(screen='sell_dialog',confidence=.99)
