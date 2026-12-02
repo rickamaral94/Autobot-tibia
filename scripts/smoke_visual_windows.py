@@ -37,6 +37,7 @@ def main():
         except InputCancelled:pass
         else:raise AssertionError('cancelamento não bloqueou entrada')
         assert not right
+        d.hover(frame,400,300,threading.Event());root.update();assert not right and not left
         d.click(frame,400,300,'right',threading.Event());d.click(frame,400,300,'left',threading.Event());d.press(frame,'q',threading.Event())
         end=time.monotonic()+2
         while (not right or not left or not keys) and time.monotonic()<end:root.update();time.sleep(.01)
@@ -45,6 +46,6 @@ def main():
         try:d.click(frame,400,300,'right',threading.Event())
         except InputFocusLost:pass
         else:raise AssertionError('resize não invalidou quadro')
-        print(json.dumps({'mss_client_capture':True,'wgc_fallback':True,'left_click_received':True,'right_click_received':True,'ability_key_received':True,'cancel_blocks_input':True,'resize_blocks_input':True,'scope':'synthetic window, not actual Albion gameplay'}))
+        print(json.dumps({'hover_without_click':True,'mss_client_capture':True,'wgc_fallback':True,'left_click_received':True,'right_click_received':True,'ability_key_received':True,'cancel_blocks_input':True,'resize_blocks_input':True,'scope':'synthetic window, not actual Albion gameplay'}))
     finally:root.destroy()
 if __name__=='__main__':main()

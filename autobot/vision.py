@@ -28,13 +28,51 @@ def red_percent(image,box):
 class HealthGuard:
     def __init__(self):self.box=None;self.window=None;self.samples=0;self.last=None;self.armed=False
     def calibrate(self,decision,frame):
-        if decision.vitals_confidence<.9 or decision.hp_bar is None or decision.hp_percent is None:return False
-        found=red_percent(frame.image,decision.hp_bar)
-        if found is None or abs(found-decision.hp_percent)>12:return False
-        self.box=decision.hp_bar;self.window=frame.window;self.samples=0;self.last=found;self.armed=False;return True
+        if decision.vitals_confidence<.9 or decision.hp_percent is None:return False
+        box=decision.hp_bar;source='model_region'
+        found=red_percent(frame.image,box) if box is not None else None
+        if found is None or abs(found-decision.hp_percent)>12:
+            if decision.hp_percent<98:return False
+            box=locate_full_player_bar(frame.image);source='pixel_header'
+            found=red_percent(frame.image,box) if box is not None else None
+        if box is None or found is None or abs(found-decision.hp_percent)>12:return False
+        self.box=box;self.source=source;self.window=frame.window;self.samples=0;self.last=found;self.armed=False;return True
     def read(self,frame):
         if self.box is None or frame.window!=self.window:self.armed=False;return None
         value=red_percent(frame.image,self.box)
         if value is None:self.armed=False;self.samples=0;return None
         self.samples+=1;self.last=value;self.armed=self.samples>=2
         return value if self.armed else None
+
+def locate_full_player_bar(image):
+    """Aprende somente barra cheia no HUD superior esquerdo, com energia azul abaixo."""
+    from .models import Rect
+    h,w=image.shape[:2];limit_h=max(1,int(h*.2));limit_w=max(1,int(w*.32))
+    a=image[:limit_h,:limit_w,:3].astype(np.float32)
+    red=(a[:,:,0]>85)&(a[:,:,0]>1.35*a[:,:,1])&(a[:,:,0]>1.25*a[:,:,2])
+    blue=(a[:,:,2]>70)&(a[:,:,2]>1.2*a[:,:,0])&(a[:,:,2]>1.05*a[:,:,1])
+    minimum=max(40,int(w*.04));candidates={}
+    for y in range(1,limit_h-2):
+        cols=red[y-1:y+2].any(axis=0);indices=np.flatnonzero(cols)
+        if not len(indices):continue
+        breaks=np.flatnonzero(np.diff(indices)>max(3,int(w*.003)))
+        chunks=np.split(indices,breaks+1)
+        for chunk in chunks:
+            left,right=int(chunk[0]),int(chunk[-1])+1;width=right-left
+            if width<minimum or width>w*.22 or left<w*.035:continue
+            rows=red[:,left:right].mean(axis=1)>.35
+            if not rows[y]:continue
+            top=y;bottom=y+1
+            while top>0 and rows[top-1]:top-=1
+            while bottom<limit_h and rows[bottom]:bottom+=1
+            height=bottom-top
+            if not 2<=height<=max(5,h*.04) or width/height<5:continue
+            below=blue[bottom:min(limit_h,bottom+max(12,height*3)),left:right]
+            strength=float(below.mean(axis=1).max()) if below.size else 0
+            if strength<.2:continue
+            fill=float(red[top:bottom,left:right].mean())
+            if fill<.55:continue
+            candidates[(left,top,right,bottom)]=width*fill*strength
+    if not candidates:return None
+    left,top,right,bottom=max(candidates,key=candidates.get)
+    return Rect(x=round(left*1000/w),y=round(top*1000/h),w=round((right-left)*1000/w),h=round((bottom-top)*1000/h))

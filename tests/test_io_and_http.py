@@ -70,12 +70,15 @@ def test_market_compression_server_isolation_cache_and_missing_prices():
 
 
 def test_ollama_is_local_schema_bound_and_rejects_cloud_alias():
-    c=OllamaClient();payloads=[]
-    def request(path,body,timeout):payloads.append(body);return io.BytesIO(json.dumps({'done':True,'response':decision().model_dump_json()}).encode())
+    from .test_compact_contract import scene_data,plan_data
+    from autobot.llm import image_payload
+    c=OllamaClient();payloads=[];responses=[scene_data(),plan_data(),dict(kind='ground',clear_ground=True,confidence=.99)]
+    def request(path,body,timeout):
+        payloads.append(body);return io.BytesIO(json.dumps({'done':True,'response':json.dumps(responses.pop(0))}).encode())
     c.request=request
     from autobot.settings import Settings
-    assert c.decide(b'png',Settings(),{},[]).action=='move'
-    assert payloads[0]['images']==['cG5n'] and isinstance(payloads[0]['format'],dict)
+    assert c.decide(image_payload(frame().image),Settings(activity='explore'),{},[]).action=='move'
+    assert isinstance(payloads[0]['format'],dict) and len(payloads[0]['images'])==3
     assert 'Albion' in payloads[0]['system']
     with pytest.raises(ValueError):OllamaClient('name:cloud')
 
@@ -105,3 +108,14 @@ def test_http_authentication_settings_persistence_and_no_arbitrary_commands(tmp_
         from autobot.settings import Settings
         assert Settings.load(tmp_path/'settings.json').home=='Swamp Cross'
     finally:server.shutdown()
+
+
+def test_hover_checks_focus_and_cancel_and_never_presses_mouse():
+    f=frame();mouse=Mock();kb=Mock()
+    d=WindowDesktop(info_fn=lambda:dict(f.window),input_factory=lambda:(kb,mouse),point_checker=lambda *a:True)
+    d.hover(f,400,300,threading.Event());assert mouse.position==(400,330)
+    mouse.click.assert_not_called();mouse.press.assert_not_called();kb.press.assert_not_called()
+    cancel=threading.Event();cancel.set()
+    with pytest.raises(InputCancelled):d.hover(f,410,310,cancel)
+    d.point_checker=lambda *a:False
+    with pytest.raises(InputFocusLost):d.hover(f,410,310,threading.Event())

@@ -14,7 +14,7 @@ def frame():
     image=np.full((600,800,3),70,np.uint8);image[6:18,8:168]=[200,20,20]
     return Frame(image,{'handle':1,'title':'Albion Online','x':0,'y':30,'w':800,'h':600,'monitor_scale_percent':100},time.monotonic())
 def decision(**kwargs):
-    fields=dict(scene='playing',action='move',target='terrain',x=500,y=500,confidence=.99,reason='Chão livre visível.',zone='Swamp Cross',zone_color='blue',hp_percent=100,vitals_confidence=.99,hp_bar=Rect(x=10,y=10,w=200,h=20),dead=False,hostile_players=False,target_is_player=False,target_label='Recurso',target_rank='normal',target_box=Rect(x=450,y=450,w=100,h=100),resource_type='wood',resource_tier=2,gathering=False,in_combat=False)
+    fields=dict(scene='playing',action='move',target='terrain',x=500,y=500,confidence=.99,reason='Chão livre visível.',zone='Swamp Cross',zone_color='blue',hp_percent=100,vitals_confidence=.99,hp_bar=Rect(x=10,y=10,w=200,h=20),dead=False,hostile_players=False,target_is_player=False,target_label='Recurso',target_rank='normal',target_verified=True,target_box=Rect(x=450,y=450,w=100,h=100),resource_type='wood',resource_tier=2,gathering=False,in_combat=False,mounted=False)
     return Decision.model_validate({**fields,**kwargs})
 
 @pytest.mark.parametrize('extra',[{'action':'attack','target':'none'},{'action':'move','target':'ui'},{'scene':'login'},{'x':900},{'target_box':None},{'x':True},{'confidence':float('nan')}])
@@ -82,3 +82,17 @@ def test_default_bank_policy_uses_real_raw_material_classification_and_protects_
         assert p.check(decision(item_id=ident,**common),frame(),frame(),100) is None
     for ident in ['T4_WOOD','T3_BAG','T3_MAIN_SWORD']:
         assert p.check(decision(item_id=ident,**common),frame(),frame(),100)
+
+
+@pytest.mark.parametrize("mounted",[True,None])
+def test_combat_cannot_use_model_ready_keys_while_mounted_or_uncertain(knowledge,mounted):
+    p=Policy(Settings(activity="pve"),knowledge)
+    for action in ("attack","cast"):
+        d=decision(action=action,target="mob",key="q",ready_keys=["q"],mounted=mounted)
+        assert "montaria" in p.check(d,frame(),frame(),100)
+
+
+@pytest.mark.parametrize("action,target",[("move","terrain"),("gather","resource"),("attack","mob"),("loot","loot"),("mount","ui")])
+def test_a_proposal_alone_cannot_authorize_world_input(knowledge,action,target):
+    d=decision(action=action,target=target,target_verified=False)
+    assert "separadamente" in Policy(Settings(),knowledge).check(d,frame(),frame(),100)
