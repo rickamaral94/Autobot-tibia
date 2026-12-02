@@ -156,7 +156,7 @@ class Agent:
                 context=self.knowledge.context(effective,last_zone);context['pending_operation']=self.journal.pending;context['session_phase']=self.phase
                 intervention=self.interventions;start_read=time.monotonic()
                 def stage_note(stage):
-                    if not cancel.is_set():self._state('reading_scene' if stage=='scene' else 'checking_target','Lendo personagem, vida e região…' if stage=='scene' else 'Conferindo se o destino está livre…' if stage=='verify_ground' else 'Localizando o destino da próxima ação…')
+                    if not cancel.is_set():self._state('reading_scene' if stage in ('scene','status') else 'checking_target','Lendo personagem, vida e região…' if stage=='scene' else 'Lendo montaria, painéis e habilidades…' if stage=='status' else 'Conferindo se o destino está livre…' if stage=='verify_ground' else 'Localizando o destino da próxima ação…')
                 client.on_stage=stage_note
                 try:d=client.decide(png,effective,context,history,before.image,cancel)
                 except (ValidationError,GroundingRejected) as exc:

@@ -32,5 +32,5 @@ class SimulatedModel:
         return Decision(scene='playing',action=action,target=target,x=500,y=500,confidence=.99,reason='Ação sintética de teste, sem jogo real.',
             zone='Swamp Cross',zone_color='blue',hp_percent=100,vitals_confidence=.99,hp_bar=Rect(x=10,y=10,w=200,h=20),
             dead=False,hostile_players=False,target_is_player=False,target_label='Recurso de teste',target_rank='normal',
-            target_box=Rect(x=450,y=450,w=100,h=100),resource_type='wood',resource_tier=2,in_combat=False,gathering=False,
+            target_box=Rect(x=450,y=450,w=100,h=100),resource_type='wood',resource_tier=2,mounted=False,in_combat=False,gathering=False,
             operation_done=True if history else None)

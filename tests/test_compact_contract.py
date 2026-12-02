@@ -4,7 +4,7 @@ import threading
 import numpy as np
 import pytest
 from pydantic import ValidationError
-from autobot.contracts import SceneRead,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,GroundCheck,compose
+from autobot.contracts import SceneRead,GameplayFacts,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,GroundCheck,compose
 from autobot.llm import OllamaClient
 from autobot.errors import InputCancelled
 from autobot.policy import Policy
@@ -19,7 +19,7 @@ def scene_data(**extra):
 def plan_data(**extra):
     return {**dict(action='move',click_x=600,click_y=500,box_left=550,box_top=450,box_width=100,box_height=100,confidence=.99,reason='Empty ground to the right.'),**extra}
 
-@pytest.mark.parametrize('schema',[SceneRead,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,GroundCheck])
+@pytest.mark.parametrize('schema',[SceneRead,GameplayFacts,GameplayRead,NavigationPlan,GameplayPlan,InventoryPlan,GroundCheck])
 def test_every_model_field_is_explicitly_required(schema):
     contract=schema.model_json_schema()
     assert set(contract['required'])==set(contract['properties']) and '$defs' not in contract
@@ -118,3 +118,20 @@ def test_gameplay_read_preserves_unknown_load_and_explicit_combat_facts():
     d=compose(state,plan)
     assert d.energy_percent==100 and d.load_percent is None and d.dead is False
     assert d.mounted is True and d.in_combat is False and d.gathering is False
+
+
+def test_continuous_mode_reads_status_separately_from_minimap():
+    from autobot.llm import image_payload
+    c=OllamaClient();calls=[]
+    facts=dict(energy_current=241,energy_max=241,load_percent=None,in_combat=False,gathering=False,mounted=True,panel='none',ready_keys=[])
+    plan={**plan_data(),'target':'terrain','target_label':None,'target_is_player':None,'target_rank':'unknown',
+          'resource_type':None,'resource_tier':None,'key':None,'key_is_heal':None}
+    replies=[scene_data(),facts,plan,dict(kind='ground',clear_ground=True,confidence=.99)]
+    def request(path,body,timeout):
+        calls.append(body);return io.BytesIO(json.dumps({'done':True,'response':json.dumps(replies.pop(0))}).encode())
+    c.request=request
+    d=c.decide(image_payload(frame().image),Settings(activity='mixed'),{},[])
+    assert d.mounted is True and d.energy_percent==100 and d.panel=='none'
+    assert set(calls[0]['format']['properties'])==set(SceneRead.model_fields)
+    assert set(calls[1]['format']['properties'])==set(GameplayFacts.model_fields)
+    assert [t['stage'] for t in c.last_trace]==['scene','status','action','verify_ground']

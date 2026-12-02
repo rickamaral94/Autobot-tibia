@@ -45,6 +45,7 @@ class Policy:
         }
         if d.action not in allowed.get(s.activity,set()):return 'ação não pertence à atividade selecionada'
         if d.action in ('attack','cast'):
+            if d.mounted is not False:return 'combate exige personagem confirmado sem montaria'
             if health is None:return 'calibrando leitura rápida de vida antes do combate'
             if d.action=='attack' or d.target=='mob':
                 if d.target_is_player is not False or not d.target_label or d.target_rank!='normal':return 'alvo não confirmado como criatura comum, não jogador'

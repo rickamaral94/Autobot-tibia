@@ -23,7 +23,7 @@ class SceneRead(Wire):
         if self.player_alive is True and self.hp_current==0:raise ValueError('vida zero contradiz personagem vivo')
         return self
 
-class GameplayRead(SceneRead):
+class GameplayFacts(Wire):
     energy_current:int|None=Field(ge=0,strict=True)
     energy_max:int|None=Field(ge=1,strict=True)
     load_percent:float|None=Field(ge=0,le=200)
@@ -32,6 +32,9 @@ class GameplayRead(SceneRead):
     mounted:bool|None
     panel:Literal['none','inventory','bank','equipment','market','crafting','farming','map','other']
     ready_keys:list[Literal['q','w','e','r','d','f','1','2','space']]=Field(max_length=9)
+
+class GameplayRead(SceneRead,GameplayFacts):
+    pass
 
 class GroundCheck(Wire):
     kind:Literal['ground','player','mount','mob','resource','ui','unknown']
