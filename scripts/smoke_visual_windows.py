@@ -93,7 +93,18 @@ def main():
         try:d.click(frame,400,300,threading.Event())
         except InputFocusLost:pass
         else:raise AssertionError('janela redimensionada aceitou clique antigo')
-        print(json.dumps({'native_client_capture':True,'native_insert_received':len(inserts),'fresh_png_handoff':True,'native_previous_png_deleted':True,'monitor_scale_api':frame.window['monitor_scale_percent'],'native_wgc_capture':True,'wgc_client_crop':True,'actual_click_received':True,
+        root.title('Albion Online');root.geometry('800x600+100+100');root.update()
+        root.lift();root.focus_force();root.update()
+        right_clicks=[]
+        canvas.bind('<Button-3>',lambda e:right_clicks.append((e.x,e.y)))
+        albion=WindowDesktop(r'(?i)^Albion Online$',navigation_button='right')
+        albion_frame=albion.capture()
+        albion.click(albion_frame,*albion_frame.client_point(500,500),threading.Event())
+        deadline=time.monotonic()+3
+        while not right_clicks and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        assert len(right_clicks)==1 and abs(right_clicks[0][0]-400)<=2 and abs(right_clicks[0][1]-300)<=2,right_clicks
+        print(json.dumps({'albion_right_click_received':True,'native_client_capture':True,'native_insert_received':len(inserts),'fresh_png_handoff':True,'native_previous_png_deleted':True,'monitor_scale_api':frame.window['monitor_scale_percent'],'native_wgc_capture':True,'wgc_client_crop':True,'actual_click_received':True,
             'clicks':clicks,'cancel_blocks_input':True,'resize_blocks_stale_click':True,
             'scope':'synthetic Windows window, not Tibia gameplay'}))
     finally:root.destroy()

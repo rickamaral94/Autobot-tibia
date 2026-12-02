@@ -150,3 +150,29 @@ produzem mensagens no relatório e não autorizam movimentos.
 A validação nativa Windows mantém uma janela sintética ativa enquanto um worker
 envia dois Inserts físicos; a janela grava PNGs atuais e o leitor confirma cor,
 frescor, exclusão do PNG anterior do robô e preservação do arquivo preexistente. Isso não confirma o fluxo no Tibia real.
+
+## Albion e respostas de navegação — 0.3.16
+
+`CaptureOptions.game=albion` isola a navegação: fonte Windows obrigatória,
+janela `Albion Online` ou `Albion Online Client`, prompt próprio e botão de
+movimento configurável (`right` por padrão). Nunca envia Insert nessa seleção.
+O painel salva a seleção entre sessões; iniciar também salva as opções atuais.
+`/api/visual/session` executa o teste curto em vez de instanciar FullSession no
+Albion. O controlador de caça, hotkeys, rotas e conhecimento do Tibia não foram
+portados. Somente destinos `terrain` são aceitos no teste Albion; minimapa é
+recusado antes de qualquer clique. A API de controle antigo não inicia caça
+quando Albion está selecionado.
+
+O relatório enviado da 0.3.15 comprovou PNG válido, escala confirmada em 125% e
+limpeza do anterior. A falha restante era `Decision(action=click,target=none)`.
+O contrato permanece estrito: não se converte esse destino em chão por palpite.
+O serviço registra `model_response_rejected`, pede uma nova decisão em uma nova
+captura e encerra depois de duas respostas inválidas. Cancelar durante essa
+inferência ainda impede nova tentativa ou clique. Isso trata o erro de formato;
+não confirma capacidade do modelo de reconhecer destinos em clientes reais.
+
+Ensaios automatizados verificam isolamento dos jogos, persistência de opções,
+fluxo de Iniciar, botão direito físico em janela sintética Windows, recusa de
+minimapa e recuperação após resposta inválida. Tibia e Albion reais continuam
+pendentes de teste pelo usuário; trocar o jogo não comprova captura compatível
+nem resolve por si só lentidão ou decisões incorretas do modelo.

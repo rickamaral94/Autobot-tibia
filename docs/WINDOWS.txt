@@ -175,3 +175,26 @@ de 512 MB livres continua. Desmarcar a limpeza conserva o limite cumulativo.
 Use Diagnosticar captura (8s), Alt+Tab e confira o relatorio antes de testar
 o deslocamento. O modelo Ollama ja instalado nao precisa ser baixado de novo.
 Isso corrige captura/geometria; ainda requer validacao no seu cliente real.
+
+ALBION ONLINE — TESTE DE NAVEGACAO (0.3.16)
+1. Feche a versao antiga, abra esta e escolha Cliente real > Abrir painel.
+2. Na secao visual, selecione Albion Online e o botao que voce usa para andar
+   (padrao direito; confira nas configuracoes do seu jogo). Clique Aplicar fonte.
+3. Entre no personagem, feche menus, use Diagnosticar captura e Alt+Tab em ate 8 s.
+4. Confira a imagem no relatorio. Use Iniciar ou Testar deslocamento e Alt+Tab.
+
+Ollama e modelo ja instalados sao reaproveitados. Albion usa captura Windows
+MSS/WGC, sem Insert nem acesso a pasta de prints do Tibia. A janela aceita e
+Albion Online ou Albion Online Client, em primeiro plano. O teste escolhe somente
+chao livre, envia ate tres cliques e verifica o movimento. O botao Iniciar aciona
+esse teste no Albion. Cura, combate, coleta, comercio e rotas ainda nao foram
+adaptados; as configuracoes e o conhecimento de Tibia continuam separados.
+Nao ha garantia de que a captura/entrada funcione no seu cliente real.
+
+O relatorio 0.3.15 confirmou captura nativa e limpeza no Tibia; o bloqueio seguinte
+foi uma resposta invalida da IA (click com target=none). A 0.3.16 explicita o
+contrato, recusa essa resposta e faz uma unica nova tentativa com captura atual.
+Duas respostas invalidas terminam com motivo legivel e sem cliques delas.
+Nao completa coordenadas ou destinos por adivinhacao. O relatorio registra as
+rejeicoes e, se a resposta identifica cena de jogo com confianca, inclui imagem.
+O teste Windows exercita clique direito em janela sintetica, nao Albion real.

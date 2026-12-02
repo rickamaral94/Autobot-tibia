@@ -80,7 +80,10 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <h2>Autobot com IA visual local</h2>
       <p class="small mut">A sessão visual usa os módulos originais de cura, combate, loot, suprimentos, rotas, comércio, depósito, equipamentos, treino e planejamento. As leituras são feitas no seu PC. Funções sem dados ou configuração aparecem abaixo com o motivo.</p>
       <p class="small"><a href="https://ollama.com/download/windows" target="_blank" rel="noopener">Instalar/abrir Ollama no Windows</a> · Depois, baixe o modelo uma vez pelo botão abaixo.</p>
-      <fieldset><legend>Fonte da imagem</legend>
+      <fieldset><legend>Jogo e fonte da imagem</legend>
+        <label>Jogo <select id="vGame"><option value="tibia">Tibia</option><option value="albion">Albion Online — teste de navegação</option></select></label>
+        <label id="vButtonLabel" class="hide">Botão para andar no Albion <select id="vButton"><option value="right">Direito</option><option value="left">Esquerdo</option></select></label>
+        <p id="vGameScope" class="small mut"></p>
         <label>Captura <select id="vSource"><option value="windows">Windows (MSS / WGC)</option><option value="tibia_screenshots">Prints nativos do Tibia — Insert</option></select></label>
         <label class="small" style="display:block">Pasta de screenshots do Tibia<input id="vDirectory" style="width:100%" maxlength="1000"></label>
         <label class="small" style="display:block"><input type="checkbox" id="vCleanup" checked> Manter apenas o último print novo gerado pelo robô</label>
@@ -399,13 +402,29 @@ $('#qSave').onclick=async()=>{
 
 // ---------------- IA visual local
 let visualId=null;
+function visualGameName(){return $('#vGame').value==='albion'?'Albion Online':'Tibia';}
+function renderGameOptions(){
+  const albion=$('#vGame').value==='albion';
+  if(albion)$('#vSource').value='windows';
+  $('#vSource').disabled=albion;$('#vDirectory').disabled=albion;$('#vCleanup').disabled=albion;
+  $('#vButtonLabel').classList.toggle('hide',!albion);
+  $('#vFull').checked=albion||$('#vFull').checked;$('#vFull').disabled=albion;
+  $('#vGameScope').textContent=albion?'Albion: captura Windows e teste de até três cliques em chão livre. Iniciar executa este teste. Cura, combate, rotas e economia do Tibia ainda não foram adaptados. Confira o botão de movimento nas configurações do jogo.':'Tibia: sessão pelo perfil ou teste curto de navegação. A fonte de prints nativos conserva a pasta e a limpeza configuradas.';
+  $('#vSession').textContent=albion?'Iniciar teste no Albion':'Iniciar Autobot visual';
+}
+$('#vGame').onchange=renderGameOptions;
+async function saveCaptureOptions(){
+  await api('/api/visual/options',{source:$('#vSource').value,directory:$('#vDirectory').value.trim(),cleanup_previous:$('#vCleanup').checked,game:$('#vGame').value,movement_button:$('#vButton').value});
+}
+
 async function loadCaptureOptions(){
   const r=await api('/api/visual/options');
   $('#vSource').value=r.data.source;$('#vDirectory').value=r.data.directory;$('#vCleanup').checked=r.data.cleanup_previous!==false;
+  $('#vGame').value=r.data.game||'tibia';$('#vButton').value=r.data.movement_button||'right';renderGameOptions();
 }
 $('#vSourceSave').onclick=async()=>{try{
-  await api('/api/visual/options',{source:$('#vSource').value,directory:$('#vDirectory').value.trim(),cleanup_previous:$('#vCleanup').checked});
-  msg($('#vSourceStatus'),'Fonte salva. Use Diagnosticar captura e troque para o Tibia.',true);
+  await saveCaptureOptions();
+  msg($('#vSourceStatus'),`Fonte salva. Use Diagnosticar captura e troque para ${visualGameName()}.`,true);
 }catch(e){msg($('#vSourceStatus'),e.message);}};
 loadCaptureOptions().catch(e=>msg($('#vSourceStatus'),e.message));
 function renderVisual(v){
@@ -419,27 +438,29 @@ function renderVisual(v){
   const setup=v.setup||{};
   const progress=setup.total?` · camada: ${Math.min(100,100*(setup.completed||0)/setup.total).toFixed(0)}%`:'';
   const count=v.mode==='capture_diagnostic'?'sem cliques':v.mode==='autobot_full_controller'?`ações ${v.clicks||0}`:`cliques ${v.clicks||0}/${v.max_clicks||3}`;
-  if(v.note)$('#vStatus').textContent=`${v.state}: ${v.state==='countdown'?`Início em ${v.remaining_s}s. Use Alt+Tab para o Tibia.`:v.note} · ${count}`+progress;
+  if(v.note)$('#vStatus').textContent=`${v.state}: ${v.state==='countdown'?`Início em ${v.remaining_s}s. Use Alt+Tab para ${visualGameName()}.`:v.note} · ${count}`+progress;
   const caps=$('#vCapabilities');caps.replaceChildren();
   for(const row of v.capabilities||[]){const line=document.createElement('p');
     line.textContent=`${row.name}: ${row.ready?'habilitado no perfil':'pendente'}${row.reasons?.length?' — '+row.reasons.join('; '):''}`;
     caps.appendChild(line);}
 
 }
-$('#vCapture').onclick=async()=>{try{renderVisual(await api('/api/visual/capture',{}));}catch(e){msg($('#vStatus'),e.message);}};
+$('#vCapture').onclick=async()=>{try{await saveCaptureOptions();renderVisual(await api('/api/visual/capture',{}));}catch(e){msg($('#vStatus'),e.message);}};
 $('#vCheck').onclick=async()=>{try{
   $('#vStatus').textContent='Verificando o Ollama local…';
   const r=await api('/api/visual/check',{model:$('#vModel').value});
-  $('#vStatus').textContent=r.model_ready?`IA local pronta: ${r.model}. Abra o Tibia e inicie o teste.`:
+  $('#vStatus').textContent=r.model_ready?`IA local pronta: ${r.model}. Abra ${visualGameName()} e inicie o teste.`:
     `Ollama ${r.version} encontrado. Baixe o modelo local antes do teste.`;
 }catch(e){msg($('#vStatus'),e.message);}};
 $('#vPull').onclick=async()=>{try{renderVisual(await api('/api/visual/pull',{model:$('#vModel').value}));}catch(e){msg($('#vStatus'),e.message);}};
 $('#vStart').onclick=async()=>{try{
+  await saveCaptureOptions();
   const r=await api('/api/visual/start',{model:$('#vModel').value,goal:$('#vGoal').value});
   renderVisual(r);$('#vStatus').textContent=r.note;await poll();
 }catch(e){msg($('#vStatus'),e.message);}};
 async function startVisualSession(){
-  const r=await api('/api/visual/session',{model:$('#vModel').value});renderVisual(r);await poll();
+  await saveCaptureOptions();
+  const r=await api('/api/visual/session',{model:$('#vModel').value,goal:$('#vGoal').value});renderVisual(r);await poll();
 }
 $('#vSession').onclick=()=>startVisualSession().catch(e=>msg($('#vStatus'),e.message));
 $('#vStop').onclick=async()=>{try{renderVisual(await api('/api/visual/stop',{}));}catch(e){msg($('#vStatus'),e.message);}};
@@ -451,7 +472,7 @@ $('#vDownload').onclick=async()=>{try{
 
 // ---------------- painel
 document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
-  const visualStart=['start','resume'].includes(b.dataset.a)&&lastStatus?.modo==='real'&&$('#vFull').checked;
+  const visualStart=['start','resume'].includes(b.dataset.a)&&lastStatus?.modo==='real'&&($('#vFull').checked||$('#vGame').value==='albion');
   (visualStart?startVisualSession():api("/api/control",{action:b.dataset.a})).catch(e=>alert(e.message));
 });
 $("#bEmerg").onclick = () => api("/api/control", {action: "emergency"}).catch(e=>alert(e.message));
@@ -498,7 +519,7 @@ async function poll() {
     $('#autoCalibrationInfo').textContent=sn.extra?.auto_calibration||'';
     $('#autoCalibrationInfo').classList.toggle('hide',visualActing);
     const pc = st.percepcao || {ok: {}, reasons: {}};
-    $("#setupHelp").classList.toggle("hide", st.sem_resposta || starting || visualActing || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
+    $("#setupHelp").classList.toggle("hide", $('#vGame').value==='albion' || st.sem_resposta || starting || visualActing || st.modo!=="real" || (pc.ok.ui&&pc.ok.vitals));
     $("#perc").innerHTML = Object.entries(pc.ok).map(([g, ok]) => `<span class="tag ${ok ? "ok" : (starting||visualActing) ? "warn" : "bad"}">${g}</span>`).join(" ");
     $("#percwhy").textContent = visualActing ? "Sessão visual: leituras, ações e bloqueios aparecem no painel da IA e no relatório." : starting ? st.inicio.note : Object.entries(pc.reasons || {}).map(([g, r]) => `${g}: ${r}`).join(" · ");
     const ld = st.ultima_decisao || {};

@@ -226,6 +226,23 @@ def main():
                     r=json.loads(z.read('report.json'))
                     assert r['mode']=='capture_diagnostic' and r['clicks_sent']==0
                     assert any(n.endswith('.png') for n in z.namelist())
+                page.locator('#vGame').select_option('albion')
+                assert page.locator('#vSource').input_value()=='windows' and page.locator('#vSource').is_disabled()
+                assert page.locator('#vDirectory').is_disabled() and page.locator('#vButton').is_visible()
+                assert 'não foram adaptados' in page.locator('#vGameScope').inner_text()
+                page.locator('#vButton').select_option('left')
+                with page.expect_response(lambda r:r.url.endswith('/api/visual/options') and r.request.method=='POST') as saved:
+                    page.locator('#vSourceSave').click()
+                assert saved.value.ok and srv.capture_options.game=='albion'
+                assert srv.capture_options.source=='windows' and srv.capture_options.movement_button=='left'
+                page.reload()
+                page.wait_for_function("document.querySelector('#vGame').value==='albion'")
+                assert page.locator('#vButton').input_value()=='left'
+                assert page.locator('#vFull').is_disabled() and page.locator('#vFull').is_checked()
+                page.locator('#bStart').click()
+                page.wait_for_function("document.querySelector('#vStatus').textContent.includes('movement_reported')")
+                assert visual.status()['mode']=='navigation_test'
+                page.screenshot(path=str(output/'albion-navigation-options.png'),full_page=True)
                 assert not errors, errors
                 print(json.dumps({"ui": "passed", "page_rows": 500, "pagination": True,
                     "export": True, "html_escaped": True, "mobile_no_horizontal_overflow": True,

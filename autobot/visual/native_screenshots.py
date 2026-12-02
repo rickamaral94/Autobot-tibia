@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from typing import Literal
 
 from ..core.commands import InputCancelled, InputFocusLost
@@ -23,6 +23,14 @@ class CaptureOptions(BaseModel):
     source: Literal['windows', 'tibia_screenshots'] = 'windows'
     directory: str = ''
     cleanup_previous: bool = True
+    game: Literal['tibia','albion'] = 'tibia'
+    movement_button: Literal['left','right'] = 'right'
+
+    @model_validator(mode='after')
+    def compatible_source(self):
+        if self.game=='albion' and self.source!='windows':
+            raise ValueError('Albion usa captura Windows; Insert e a pasta de prints pertencem ao Tibia')
+        return self
 
     def checked_folder(self):
         raw=self.directory.strip()
