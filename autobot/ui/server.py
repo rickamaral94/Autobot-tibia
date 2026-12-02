@@ -46,6 +46,12 @@ class PanelServer:
         self.token = secrets.token_urlsafe(24)
         self._capture_provider = capture_provider
         self.capture = CalibrationCapture(self._capture_frame)
+        from ..visual.native_screenshots import CaptureOptions,default_folder
+        self._capture_options_path=app.log_dir/'visual'/'capture-options.json'
+        self.capture_options=CaptureOptions(directory=default_folder())
+        if self._capture_options_path.exists():
+            try:self.capture_options=CaptureOptions.model_validate_json(self._capture_options_path.read_text(encoding='utf-8'))
+            except (ValueError,OSError):pass
         from ..visual.service import VisualService
         self.visual = visual_service or VisualService(self._visual_desktop, app.log_dir / 'visual', self._visual_metadata)
         app.visual_agent = self.visual
@@ -152,6 +158,10 @@ class PanelServer:
             h._send(200, {"path": cp, "data": data,
                          "default_data": official_calibration().model_dump(mode="json", exclude_none=True),
                          "tem_imagem": self.screenshot is not None})
+        elif url.path == '/api/visual/options':
+            if h.headers.get('X-Token') != self.token:
+                h._send(403,{'erro':'token inválido'});return
+            h._send(200,{'data':self.capture_options.model_dump(),'native_key':'insert'})
         elif url.path == '/api/visual/status':
             h._send(200,self.visual.status())
         elif url.path == '/api/visual/report':
@@ -184,6 +194,20 @@ class PanelServer:
         path = urlparse(h.path).path
         if path == "/api/control":
             h._send(200, {"estado": app.control(body.get("action", ""))})
+        elif path == '/api/visual/options':
+            from ..visual.native_screenshots import CaptureOptions
+            options=CaptureOptions.model_validate(body)
+            if options.source=='tibia_screenshots':options.directory=str(options.checked_folder())
+            if not app.lock.acquire(timeout=.25):raise RuntimeBusy('painel ocupado')
+            try:
+                if self.visual.status()['active']:raise RuntimeBusy('pare a sessão visual antes de trocar a fonte de imagem')
+                self._capture_options_path.parent.mkdir(parents=True,exist_ok=True)
+                temp=self._capture_options_path.with_suffix('.tmp')
+                temp.write_text(options.model_dump_json(indent=2),encoding='utf-8')
+                temp.replace(self._capture_options_path)
+                self.capture_options=options
+            finally:app.lock.release()
+            h._send(200,{'data':options.model_dump(),'native_key':'insert'})
         elif path == '/api/visual/check':
             h._send(200,self.visual.check(body.get('model','qwen3-vl:2b-instruct')))
         elif path == '/api/visual/pull':
@@ -324,13 +348,14 @@ class PanelServer:
                         and app.ctrl.arbiter.enabled and not app.ctrl._stop_requested and not self.visual.cancel.is_set()
                         and app.ctrl.state.value == 'PAUSADO' and app.ctrl.pause_kind != 'critico'
                         and not app.ctrl.progress_guard.confirmed)
+        folder=self.capture_options.checked_folder() if self.capture_options.source=='tibia_screenshots' else None
         return WindowDesktop(app.bundle.profile.safety.client_window_title,parent_ok,
-                             require_character_title=app.bundle.server.client.interface_preset=='tibia_official')
+                             require_character_title=app.bundle.server.client.interface_preset=='tibia_official',native_folder=folder)
 
     def _visual_metadata(self):
         from ..app import environment_report
         p=self.app.bundle.profile
-        return {'environment':environment_report(),'legacy_mode':p.session.mode,
+        return {'environment':environment_report(),'capture_options':self.capture_options.model_dump(),'legacy_mode':p.session.mode,
                 'healing_rules':len(p.healing),'attack_rules':len(p.attacks),
                 'route_waypoints':{k:len(v.waypoints) for k,v in self.app.bundle.routes.items()},
                 'window_regex':p.safety.client_window_title,

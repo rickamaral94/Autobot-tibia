@@ -73,7 +73,7 @@ class FocusGuard:
 # Backend de teclado/mouse
 # ---------------------------------------------------------------------------
 _SPECIAL = {"enter", "esc", "tab", "space", "up", "down", "left", "right", "backspace",
-            "delete", "home", "end", "page_up", "page_down"}
+            "delete", "insert", "home", "end", "page_up", "page_down"}
 
 
 def parse_combo(combo: str):

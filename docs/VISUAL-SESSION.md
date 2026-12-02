@@ -105,3 +105,36 @@ recorte correto e confirmação da cor do alvo. Isso não valida o Tibia real.
 Referências: [biblioteca](https://github.com/NiiightmareXD/windows-capture/tree/main/windows-capture-python),
 [API Microsoft](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture),
 [limites DWM](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmgetwindowattribute).
+
+
+## Fonte nativa — 0.3.14
+
+A fonte `tibia_screenshots` é explicitamente selecionada e salva em
+`logs/visual/capture-options.json` pelo painel. O padrão continua sendo Windows;
+nenhuma tecla Insert é enviada só por instalar/abrir o programa. A pasta sugerida
+é `%LOCALAPPDATA%/Tibia/packages/Tibia/screenshots`, sem caminho pessoal embutido.
+A API de opções exige token e impede alterações enquanto há worker visual ativo.
+
+Cada captura verifica janela/foco, fotografa os metadados PNG da pasta, envia o
+Insert configurado pelo usuário para Take Screenshot e espera um arquivo novo ou
+alterado, com duas leituras estáveis de tamanho/data. O PNG precisa decodificar por
+completo, ser não preto e corresponder exatamente à área cliente. Não há escala
+adivinhada nem reutilização da última imagem. O timestamp é anterior à solicitação,
+conservando a idade da evidência. Insert é uma tecla especial, liberada mesmo após
+cancelamento/falha de foco. F12 e os controles do painel continuam cancelando o fluxo.
+
+No modo nativo, o diagnóstico pode enviar Insert; `clicks_sent: 0` significa zero
+cliques de jogo, e `native_capture_requests` mostra as solicitações separadamente.
+A origem vale também para os demais modos visuais. A IA, as regras do controlador
+e os requisitos de perfil/observação continuam os mesmos; nenhuma rotina de caça
+é criada pelo carregamento de um PNG.
+
+A fonte preserva os arquivos do usuário. Há intervalo mínimo de 1 s, orçamento de
+512 MB de novos PNGs por sessão e reserva de 512 MB livres, com parada ao atingir
+os limites. Keep Backlog e capturas automáticas devem ser desativados para não misturar quadros. Uma rajada com vários PNGs novos é rejeitada, sem escolher arbitrariamente o mais recente. Quadros
+parciais, diretórios remotos/ausentes, ausência de PNG novo e dimensões erradas
+produzem mensagens no relatório e não autorizam movimentos.
+
+A validação nativa Windows mantém uma janela sintética ativa enquanto um worker
+envia dois Inserts físicos; a janela grava PNGs atuais e o leitor confirma cor,
+frescor e preservação do arquivo anterior. Isso não confirma o fluxo no Tibia real.

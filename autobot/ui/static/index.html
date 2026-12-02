@@ -80,6 +80,13 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <h2>Autobot com IA visual local</h2>
       <p class="small mut">A sessão visual usa os módulos originais de cura, combate, loot, suprimentos, rotas, comércio, depósito, equipamentos, treino e planejamento. As leituras são feitas no seu PC. Funções sem dados ou configuração aparecem abaixo com o motivo.</p>
       <p class="small"><a href="https://ollama.com/download/windows" target="_blank" rel="noopener">Instalar/abrir Ollama no Windows</a> · Depois, baixe o modelo uma vez pelo botão abaixo.</p>
+      <fieldset><legend>Fonte da imagem</legend>
+        <label>Captura <select id="vSource"><option value="windows">Windows (MSS / WGC)</option><option value="tibia_screenshots">Prints nativos do Tibia — Insert</option></select></label>
+        <label class="small" style="display:block">Pasta de screenshots do Tibia<input id="vDirectory" style="width:100%" maxlength="1000"></label>
+        <button class="btn" id="vSourceSave">Aplicar fonte</button>
+        <p class="small mut">No modo nativo, Insert precisa estar vinculado a Take Screenshot. Inclua a interface completa e desative Keep Backlog e capturas automáticas no Tibia. Os PNGs permanecem na pasta; a sessão limita novos arquivos a 512 MB. A contagem para Alt+Tab continua valendo.</p>
+        <div id="vSourceStatus" class="small" role="status"></div>
+      </fieldset>
       <label class="small">Modelo local<input id="vModel" value="qwen3-vl:2b-instruct" maxlength="160" style="width:100%"></label>
       <p><label><input type="checkbox" id="vFull" checked> Usar IA visual ao clicar em Iniciar no cliente real</label></p>
       <label class="small">Objetivo do teste curto<textarea id="vGoal" maxlength="500" style="min-height:65px">Faça um pequeno deslocamento seguro no cenário. Evite criaturas, NPCs, menus e escadas.</textarea></label>
@@ -391,16 +398,26 @@ $('#qSave').onclick=async()=>{
 
 // ---------------- IA visual local
 let visualId=null;
+async function loadCaptureOptions(){
+  const r=await api('/api/visual/options');
+  $('#vSource').value=r.data.source;$('#vDirectory').value=r.data.directory;
+}
+$('#vSourceSave').onclick=async()=>{try{
+  await api('/api/visual/options',{source:$('#vSource').value,directory:$('#vDirectory').value.trim()});
+  msg($('#vSourceStatus'),'Fonte salva. Use Diagnosticar captura e troque para o Tibia.',true);
+}catch(e){msg($('#vSourceStatus'),e.message);}};
+loadCaptureOptions().catch(e=>msg($('#vSourceStatus'),e.message));
 function renderVisual(v){
   if(v.id)visualId=v.id;
   $('#vStart').disabled=!!v.active;
   $('#vSession').disabled=!!v.active;
   $('#vCapture').disabled=!!v.active;
+  $('#vSourceSave').disabled=!!v.active;
   $('#vPull').disabled=!!v.active;
   $('#vDownload').classList.toggle('hide',!v.has_report);
   const setup=v.setup||{};
   const progress=setup.total?` · camada: ${Math.min(100,100*(setup.completed||0)/setup.total).toFixed(0)}%`:'';
-  const count=v.mode==='capture_diagnostic'?'somente leitura':v.mode==='autobot_full_controller'?`ações ${v.clicks||0}`:`cliques ${v.clicks||0}/${v.max_clicks||3}`;
+  const count=v.mode==='capture_diagnostic'?'sem cliques':v.mode==='autobot_full_controller'?`ações ${v.clicks||0}`:`cliques ${v.clicks||0}/${v.max_clicks||3}`;
   if(v.note)$('#vStatus').textContent=`${v.state}: ${v.state==='countdown'?`Início em ${v.remaining_s}s. Use Alt+Tab para o Tibia.`:v.note} · ${count}`+progress;
   const caps=$('#vCapabilities');caps.replaceChildren();
   for(const row of v.capabilities||[]){const line=document.createElement('p');

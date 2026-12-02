@@ -201,6 +201,11 @@ def main():
                     r=json.loads(z.read('report.json'))
                     assert r['mode']=='autobot_full_controller' and r['result']=='blocked_profile'
                 page.screenshot(path=str(output/'visual-session.png'),full_page=True)
+                page.locator('#vSource').select_option('tibia_screenshots')
+                page.locator('#vDirectory').fill(str(output.resolve()))
+                page.locator('#vSourceSave').click()
+                page.wait_for_function("document.querySelector('#vSourceStatus').textContent.includes('Fonte salva')")
+                assert srv.capture_options.source=='tibia_screenshots'
                 page.locator('#vCapture').click()
                 page.wait_for_function("document.querySelector('#vStatus').textContent.includes('capture_ready')")
                 with page.expect_download() as download:
@@ -213,7 +218,7 @@ def main():
                 assert not errors, errors
                 print(json.dumps({"ui": "passed", "page_rows": 500, "pagination": True,
                     "export": True, "html_escaped": True, "mobile_no_horizontal_overflow": True,
-                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "start_countdown_cancel":True, "visual_report_download":True, "full_visual_start_and_blockers":True, "capture_diagnostic_without_model":True, "js_errors": errors}))
+                    "delayed_capture_s":round(capture_times[0]-queued,2), "capture_cancelled":True, "background_capture":True, "auto_calibration_import":True, "start_countdown_cancel":True, "visual_report_download":True, "full_visual_start_and_blockers":True, "capture_diagnostic_without_model":True, "native_capture_options_saved":True, "js_errors": errors}))
                 browser.close()
         finally:
             srv.shutdown()
