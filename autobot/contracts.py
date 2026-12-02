@@ -26,11 +26,11 @@ class SceneRead(Wire):
 class GameplayFacts(Wire):
     energy_current:int|None=Field(ge=0,strict=True)
     energy_max:int|None=Field(ge=1,strict=True)
-    load_percent:float|None=Field(ge=0,le=200)
+    load_percent:float|None=Field(ge=0,le=10000)
     in_combat:bool|None
     gathering:bool|None
     mounted:bool|None
-    panel:Literal['none','inventory','bank','equipment','market','crafting','farming','map','other']
+    panel:Literal['none','inventory','bank','equipment','market','crafting','farming','map','other','unknown']
     ready_keys:list[Literal['q','w','e','r','d','f','1','2','space']]=Field(max_length=9)
 
 class GameplayRead(SceneRead,GameplayFacts):
@@ -42,7 +42,7 @@ class GroundCheck(Wire):
     confidence:float=Field(ge=0,le=1)
 
 class TargetCheck(Wire):
-    kind:Literal['ground','player','mount','mob','resource','loot','mount_control','ui','unknown']
+    kind:Literal['ground','player','mount','mob','resource','loot','mount_control','exit','ui','unknown']
     confidence:float=Field(ge=0,le=1)
 
 class MountControlCheck(Wire):
@@ -81,6 +81,10 @@ class NavigationPlan(Wire):
         if self.action!='wait' and not (box.x<=self.click_x<=box.x+box.w and box.y<=self.click_y<=box.y+box.h):raise ValueError('clique fora da caixa observada')
         return self
 
+class ExitPlan(NavigationPlan):
+    action:Literal['wait','move','retreat','travel']
+    next_zone:str|None=Field(max_length=100)
+
 class MountPlan(NavigationPlan):
     action:Literal['wait','mount']
 
@@ -107,14 +111,14 @@ class InventoryPlan(GameplayPlan):
     item_equipped:bool|None
     operation_done:bool|None
 
-def compose(scene,plan,target_verified=False):
+def compose(scene,plan,target_verified=False,mount_target=None,next_zone=None):
     """Mapeia campos fornecidos; não completa prova ausente nem fabrica uma caixa."""
     box=Rect(x=plan.box_left,y=plan.box_top,w=plan.box_width,h=plan.box_height) if plan.action!='wait' else None
     percent=100*scene.hp_current/scene.hp_max if scene.hp_current is not None and scene.hp_max is not None else None
     data=dict(scene=scene.scene,action=plan.action,target='none' if plan.action=='wait' else 'terrain',x=plan.click_x,y=plan.click_y,
         confidence=min(scene.confidence,plan.confidence),reason=plan.reason,zone=scene.zone_name,zone_color=scene.zone_color,
         hp_percent=percent,vitals_confidence=scene.vitals_confidence,hp_bar=None,energy_percent=None,load_percent=None,
-        dead=not scene.player_alive if scene.player_alive is not None else None,hostile_players=scene.hostile_players,target_box=box,target_verified=target_verified)
+        dead=not scene.player_alive if scene.player_alive is not None else None,hostile_players=scene.hostile_players,target_box=box,target_verified=target_verified,mount_target=mount_target,next_zone=next_zone)
     if isinstance(scene,GameplayRead):
         data.update(in_combat=scene.in_combat,gathering=scene.gathering,mounted=scene.mounted,panel=scene.panel,ready_keys=scene.ready_keys,load_percent=scene.load_percent,
             energy_percent=100*scene.energy_current/scene.energy_max if scene.energy_current is not None and scene.energy_max is not None and scene.energy_current<=scene.energy_max else None)

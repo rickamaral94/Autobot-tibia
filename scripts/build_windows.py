@@ -9,7 +9,7 @@ def main():
     import PyInstaller.__main__
     PyInstaller.__main__.run([str(ROOT/'scripts/windows_entry.py'),'--onefile','--windowed','--noupx','--name','AutobotAlbion','--noconfirm','--clean','--paths',str(ROOT),'--distpath',str(ROOT/'dist'),'--workpath',str(ROOT/'build'),'--specpath',str(ROOT/'build'),
         '--add-data',f'{ROOT/"autobot/ui/static"};autobot/ui/static','--add-data',f'{ROOT/"autobot/knowledge/data"};autobot/knowledge/data',
-        '--hidden-import','pynput.keyboard._win32','--hidden-import','pynput.mouse._win32','--hidden-import','mss.windows','--collect-all','windows_capture','--collect-submodules','pydantic'])
+        '--hidden-import','pynput.keyboard._win32','--hidden-import','pynput.mouse._win32','--hidden-import','mss.windows','--collect-all','windows_capture','--collect-submodules','pydantic','--collect-submodules','winrt','--collect-all','winrt'])
     from autobot import __version__
     out=ROOT/'dist';shutil.copy2(ROOT/'docs/WINDOWS.txt',out/'LEIA-ME.txt');digest=hashlib.sha256((out/'AutobotAlbion.exe').read_bytes()).hexdigest()
     (out/'SHA256SUMS.txt').write_text(f'{digest}  AutobotAlbion.exe\n',encoding='utf-8')

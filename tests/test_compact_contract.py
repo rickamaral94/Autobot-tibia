@@ -137,3 +137,29 @@ def test_continuous_mode_reads_status_separately_from_minimap():
     assert set(calls[0]['format']['properties'])==set(SceneRead.model_fields)
     assert set(calls[1]['format']['properties'])==set(GameplayFacts.model_fields)
     assert [t['stage'] for t in c.last_trace]==['scene','status','action','verify_ground']
+
+
+def test_director_native_load_overrides_wrong_model_zero_and_pending_mount_never_replans():
+    from autobot.llm import image_payload
+    c=OllamaClient();calls=[]
+    facts=dict(energy_current=2435,energy_max=2435,load_percent=0,in_combat=False,gathering=False,mounted=True,panel='none',ready_keys=[])
+    replies=[scene_data(),facts]
+    def request(path,body,timeout):
+        calls.append(body);return io.BytesIO(json.dumps({'done':True,'response':json.dumps(replies.pop(0))}).encode())
+    c.request=request
+    c.critical_probe=lambda image:dict(load_percent=243,mounted=False,mount_pending=True)
+    d=c.decide(image_payload(frame().image),Settings(),{'director':{'desired_mount':True}},[],frame().image)
+    assert d.load_percent==243 and d.mounted is False and d.action=='wait'
+    assert len(calls)==2 and 'montaria' in d.reason
+
+
+def test_return_movement_with_native_mounted_state_does_not_request_another_mount():
+    from autobot.llm import image_payload
+    c=OllamaClient();calls=[]
+    replies=[scene_data(),plan_data(),dict(kind='ground',clear_ground=True,confidence=.99)]
+    def request(path,body,timeout):
+        calls.append(body);return io.BytesIO(json.dumps({'done':True,'response':json.dumps(replies.pop(0))}).encode())
+    c.request=request;c.critical_probe=lambda image:dict(load_percent=243,mounted=True,mount_pending=None)
+    d=c.decide(image_payload(frame().image),Settings(activity='return'),{'director':{'desired_mount':True}},[],frame().image)
+    assert d.action=='move' and d.mounted is True and d.load_percent==243
+    assert calls[1]['format']['properties']['action']['enum']==['wait','move','retreat']

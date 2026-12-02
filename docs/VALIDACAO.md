@@ -1,6 +1,6 @@
 # Validação
 
-A entrada por cliques no cliente do Albion foi confirmada pelo usuário no teste anterior. A arquitetura 1.0.2 precisa de nova coleta em jogo real antes de se afirmar que coleta, luta, retorna ou opera inventário de maneira confiável por longos períodos.
+A entrada por cliques no cliente do Albion foi confirmada pelo usuário no teste anterior. A arquitetura 1.1.0 precisa de nova coleta em jogo real antes de se afirmar que coleta, luta, retorna ou opera inventário de maneira confiável por longos períodos.
 
 A suíte automatizada verifica contratos do modelo, decisões inválidas, alvos não jogadores, tier/canalização/carga, vida e atalhos, geometria e pixels, janela permitida, cancelamento de inferência, sessão com mais de três ações, relatório/limpeza de imagem, persistência de operações, proveniência/receitas/rotas e API local. Os testes de domínio foram refeitos para os contratos do Albion; números de testes de versões anteriores não validam a migração.
 
@@ -31,3 +31,12 @@ Os testes cobrem confirmação explícita do objeto, controle de desmontar, leit
 O mesmo Ollama 0.40.19 e qwen3-vl:2b-instruct classificou o ponto de coleta errado da captura privada como montaria. Ensaios de imagens não enviam mouse/teclado nem comprovam coleta ou combate no cliente real.
 
 No ensaio focado do controle, a localização e a identificação visual foram feitas pelo modelo sobre a barra da captura privada, com o estado montado previamente conhecido: o modelo localizou o ícone de montaria e leu A. A transformação do recorte para a janela foi conferida sem enviar entrada. O estado conhecido nesse ensaio não substitui uma sessão ao vivo.
+
+
+## Regressão de carga e montaria 1.1.0
+
+O terceiro relatório de 02/12/2026 mostra sete entradas de montaria. A leitura visual informou 0%/desconhecido, mas a captura contém 7% em verde e 243% em vermelho; o tooltip diz Montar, indicando personagem desmontado. Um replay local de OCR sobre essa captura privada leu 243% e Montar sem enviar entrada. O replay usou Tesseract apenas no desenvolvimento Linux; o aplicativo usa Windows.Media.Ocr, verificado separadamente em janela sintética e dentro do executável congelado.
+
+Os testes acrescentados cobrem prioridade da carga a pé, retorno com inventário parcial, objetivo persistente na cidade, transição única de montaria, substituição de carga incorreta do modelo, ferramentas próprias, tier limitado à ferramenta, preparação de set, transporte para uma área após a venda e travessia permitida com carga alta. Casos de transação verificam mudança da cotação, item incorreto, quantidade e prata, persistência após reinício e ausência de reenvio de resultado incerto. A grade de inventário precisa de bordas periódicas; ruído não comprova slots. A interface do mercado tem limite para interações sem avanço.
+
+Os ensaios de domínio e interfaces sintéticas não demonstram reconhecimento de uma mochila real completa nem execução de uma rota e venda de ponta a ponta no jogo. Páginas de inventário fora da área visível não são roladas automaticamente nesta versão. Sem inspeção completa, coleta/caça permanecem bloqueadas; retorno com carga alta ainda é permitido e matérias-primas podem ser identificadas na lista do mercado. As imagens e os relatórios privados não fazem parte do repositório.

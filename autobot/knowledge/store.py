@@ -60,7 +60,11 @@ class Knowledge:
             out['neighbor_zones']=[{'name':self.zone_ids[e['to']]['name'],'zone_color':self.zone_ids[e['to']]['zone_color']} for e in current['exits'] if not e['restricted']]
         destination=settings.destination or (settings.home if settings.activity=='return' else '')
         if current and destination:
-            try:out['route']=[{'id':z['id'],'name':z['name']} for z in self.route(current['id'],destination,settings.allowed_zones)]
+            try:
+                out['route']=[{'id':z['id'],'name':z['name']} for z in self.route(current['id'],destination,settings.allowed_zones)]
+                if len(out['route'])>1:
+                    nxt=out['route'][1];edge=next((e for e in current['exits'] if e['to']==nxt['id'] and not e['restricted']),None)
+                    if edge:out['next_exit']={'zone':nxt['name'],'static_position':edge.get('pos'),'instruction':'aproximar a saída nomeada e conferir o destino antes de atravessar'}
             except ValueError as exc:out['route_blocker']=str(exc)
         return out
     def nearest_city(self,start,allowed=('blue','yellow')):

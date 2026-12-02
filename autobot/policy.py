@@ -11,7 +11,7 @@ class Policy:
         s=self.settings
         if d.scene!='playing' or d.dead is not False:return 'personagem conectado/vivo não confirmado'
         if d.action=='wait':return d.reason or 'IA pediu espera'
-        if (d.action in ('move','retreat','gather','harvest','attack','loot','mount') or d.action=='cast' and d.target=='mob') and not d.target_verified:return 'objeto do destino não foi confirmado separadamente'
+        if (d.action in ('move','retreat','gather','harvest','attack','loot','mount','travel') or d.action=='cast' and d.target=='mob') and not d.target_verified:return 'objeto do destino não foi confirmado separadamente'
         if d.confidence<.9:return 'confiança insuficiente para ação'
         if s.activity not in EXECUTABLE:return 'atividade com conhecimento e planejamento; executor específico ainda não validado'
         if before.window!=fresh.window:return 'janela ou escala mudou'
@@ -28,10 +28,13 @@ class Policy:
             # Movimento local curto continua possível para validar a captura, sem autorizar travessias.
             if not (d.action=='move' and s.activity=='explore' and 300<=d.x<=700 and 300<=d.y<=700 and risk=='unknown'):
                 return 'zona desconhecida ou fora das zonas permitidas'
+        if d.action=='travel':
+            target=self.knowledge.resolve_zone(d.next_zone) if d.next_zone else None
+            if not current or not target or target['dynamic'] or target['zone_color'] not in s.allowed_zones or not any(e['to']==target['id'] and not e['restricted'] for e in current['exits']):return 'saída não corresponde a uma conexão estática permitida'
         if d.gathering is True and d.action not in ('wait','retreat') and not (d.action=='cast' and d.key_is_heal is True):return 'coleta/canalização em andamento'
         hp=health if health is not None else d.hp_percent if d.vitals_confidence>=.9 else None
-        if hp is not None and hp<s.retreat_hp and d.action not in ('retreat','cast','wait') and not (d.action=='move' and s.activity=='return'):return 'vida abaixo do limiar de retorno'
-        if d.load_percent is not None and d.vitals_confidence>=.9 and d.load_percent>=s.return_load and d.action not in ('move','retreat','open','close','deposit','mount','wait'):return 'carga alta: priorizar retorno e depósito'
+        if hp is not None and hp<s.retreat_hp and d.action not in ('retreat','cast','wait') and not (d.action in ('move','travel') and s.activity=='return'):return 'vida abaixo do limiar de retorno'
+        if d.load_percent is not None and d.vitals_confidence>=.9 and d.load_percent>=s.return_load and d.action not in ('travel','move','retreat','open','close','deposit','mount','wait'):return 'carga alta: priorizar retorno e venda'
         if d.action in ('attack','cast','gather','harvest','loot') and hp is None:return 'vida não foi lida com confiança'
         allowed={
             'mixed':{'move','gather','attack','cast','loot','mount','retreat','open','close'},
@@ -39,8 +42,8 @@ class Policy:
             'pve':{'move','attack','cast','loot','mount','retreat','open','close'},
             'dungeon':{'move','mount','attack','cast','loot','retreat','open','close'},
             'explore':{'move','mount','retreat','open','close'},
-            'return':{'move','mount','retreat','open','close','deposit','cast'},
-            'transport':{'move','mount','retreat','open','close'},
+            'return':{'travel','move','mount','retreat','open','close','deposit','cast'},
+            'transport':{'travel','move','mount','retreat','open','close'},
             'bank':{'move','open','close','deposit'},'equipment':{'open','close','equip'},
             'farming':{'move','harvest','mount','retreat','open','close'},
         }
@@ -57,6 +60,7 @@ class Policy:
                 if d.target!='mob' and d.key_is_heal is not True:return 'habilidade fora de alvo só pode ser cura identificada'
                 if hp<s.retreat_hp and d.key_is_heal is not True:return 'vida baixa: habilidade proposta não é cura'
                 if time.monotonic()-self.last_keys.get(d.key,-1e9)<1:return 'intervalo mínimo entre habilidades'
+        if d.action=='mount' and (d.mount_target is None or d.mount_target==d.mounted):return 'montaria sem transição desejada; não alternar botão'
         if d.action=='mount' and d.mounted is None:return 'estado de montaria desconhecido; não alternar o controle'
         if d.action in ('gather','harvest'):
             if d.mounted is not False:return 'coleta exige personagem confirmado sem montaria'

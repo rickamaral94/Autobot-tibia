@@ -17,7 +17,7 @@ class Decision(BaseModel):
     """Uma única ação. Campos desconhecidos permanecem null, nunca suposições."""
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
     scene:Literal['playing','menu','login','loading','unreadable']
-    action:Literal['wait','move','gather','attack','cast','loot','mount','retreat','open','close','deposit','equip','harvest']
+    action:Literal['wait','move','gather','attack','cast','loot','mount','retreat','open','close','deposit','equip','harvest','travel']
     target:Literal['none','terrain','resource','mob','loot','ui']
     x:int=Field(ge=0,le=1000,strict=True)
     y:int=Field(ge=0,le=1000,strict=True)
@@ -27,12 +27,14 @@ class Decision(BaseModel):
     zone_color:Literal['blue','yellow','red','black','orange','unknown']='unknown'
     hp_percent:float|None=Field(default=None,ge=0,le=100)
     energy_percent:float|None=Field(default=None,ge=0,le=100)
-    load_percent:float|None=Field(default=None,ge=0,le=200)
+    load_percent:float|None=Field(default=None,ge=0,le=10000)
     vitals_confidence:float=Field(default=0,ge=0,le=1)
     hp_bar:Rect|None=None
     in_combat:bool|None=None
     gathering:bool|None=None
     mounted:bool|None=None
+    mount_target:bool|None=None
+    next_zone:str|None=None
     dead:bool|None=None
     hostile_players:bool|None=None
     target_is_player:bool|None=None
@@ -47,14 +49,14 @@ class Decision(BaseModel):
     key:Literal['q','w','e','r','d','f','1','2','space']|None=None
     ready_keys:list[Literal['q','w','e','r','d','f','1','2','space']]=Field(default_factory=list,max_length=9)
     key_is_heal:bool|None=None
-    panel:Literal['none','inventory','bank','equipment','market','crafting','farming','map','other']='none'
+    panel:Literal['none','inventory','bank','equipment','market','crafting','farming','map','other','unknown']='none'
     item_id:str|None=Field(default=None,max_length=150)
     item_count:int|None=Field(default=None,ge=0,le=1000000)
     destination_item_count:int|None=Field(default=None,ge=0,le=1000000)
     operation_done:bool|None=None
     @model_validator(mode='after')
     def consistency(self):
-        required={'move':'terrain','retreat':'terrain','gather':'resource','attack':'mob','loot':'loot','mount':'ui','open':'ui','close':'ui','deposit':'ui','equip':'ui','harvest':'resource'}
+        required={'travel':'terrain','move':'terrain','retreat':'terrain','gather':'resource','attack':'mob','loot':'loot','mount':'ui','open':'ui','close':'ui','deposit':'ui','equip':'ui','harvest':'resource'}
         if self.action!='wait' and self.scene!='playing':raise ValueError('ação exige cena de jogo conectada')
         if self.action in required and self.target!=required[self.action]:raise ValueError('destino incompatível com a ação')
         if self.action=='cast' and (self.key is None or self.target not in ('mob','ui','terrain')):raise ValueError('habilidade sem tecla/destino')

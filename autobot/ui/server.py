@@ -71,6 +71,9 @@ class PanelServer:
             elif command=='acknowledge_operation':
                 with a.agent.lock:a.agent._idle();a.agent.journal.acknowledge()
                 a.agent.event('operation_manual_review','Operação conferida manualmente no painel.');result=a.status()
+            elif command=='acknowledge_sale':
+                with a.agent.lock:a.agent._idle();a.agent.sale_journal.acknowledge()
+                a.agent.event('sale_manual_review','Quantidade e prata conferidas manualmente no jogo; registro pendente encerrado.');result=a.status()
             else:raise ValueError('comando desconhecido')
             h.send(200,result)
         elif path=='/api/route':h.send(200,{'route':a.knowledge.route(str(body.get('start','')),str(body.get('end','')),a.settings.allowed_zones)})

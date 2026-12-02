@@ -40,6 +40,13 @@ def main():
                 page.locator('[data-tab=economy]').click();page.locator('#recipeItem').fill('T4_MAIN_SWORD');page.locator('#recipe').click();page.wait_for_function("document.querySelector('#recipeResult').textContent.includes('T4_METALBAR')")
                 page.locator('[data-tab=strategy]').click();page.locator('#activity').select_option('fishing');assert 'planejamento' in page.locator('#activityScope').inner_text()
                 page.locator('#activity').select_option('explore')
+                app.agent.sale_journal.begin({'item_id':'T3_WOOD','quantity':1,'source_count':2,'unit_price':100,'net_silver':90,'silver_before':1000})
+                page.locator('[data-tab=session]').click()
+                page.wait_for_function("!document.querySelector('#pendingSale').classList.contains('hide')")
+                assert 'T3_WOOD' in page.locator('#pendingSaleData').inner_text()
+                page.locator('#acknowledgeSale').click()
+                page.wait_for_function("document.querySelector('#pendingSale').classList.contains('hide')")
+                assert app.agent.sale_journal.pending is None
                 app.agent.event('probe','<img src=x onerror=alert(1)>')
                 page.locator('[data-tab=logs]').click();page.wait_for_function("document.querySelector('#logRows').textContent.includes('<img')")
                 assert page.locator('#logRows img').count()==0

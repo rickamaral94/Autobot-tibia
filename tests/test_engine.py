@@ -109,3 +109,38 @@ def test_fast_heal_respects_cooldown_even_before_next_model_response(tmp_path,kn
         a._monitor_frame(low,d,cfg,a.cancel);a._monitor_frame(low,d,cfg,a.cancel)
         assert d.count==1 and a.interventions==1 and not a.cancel.is_set()
     finally:a.close()
+
+
+def test_real_managed_start_with_heavy_load_and_partial_bag_chooses_return_before_gameplay(tmp_path,knowledge,monkeypatch):
+    from autobot import engine
+    from autobot.llm import OllamaClient
+    from autobot.settings import Settings
+    from autobot.errors import InputCancelled
+    from .test_policy import frame
+    captured={}
+    class Desktop:
+        last_capture={}
+        def capture(self):return frame()
+    class Client(OllamaClient):
+        def check(self):return {'ready':True}
+        def decide(self,png,cfg,context,*args):
+            captured.update(activity=cfg.activity,context=context,destination=cfg.destination)
+            raise InputCancelled('end integration fixture')
+    class Ops:
+        def __init__(self,agent,*args):self.agent=agent
+        def survey(self):
+            self.agent.critical={'load_percent':243,'on_foot_load':243,'current_load':7,'mounted':False}
+            return {'zone':'Yew Wood','hp':100,'critical':self.agent.critical}
+        def ensure_mount(self,target,director):captured['mount_target']=target
+        def audit(self):raise ValueError('inventory layout is not completely readable')
+        def close_inventory(self):captured['inventory_closed']=True
+    monkeypatch.setattr(engine,'SessionOps',Ops);monkeypatch.setattr(engine,'minimap_hint',lambda *a:None)
+    cfg=Settings(activity='mixed',allowed_resources=['wood'])
+    a=engine.Agent(tmp_path,knowledge,cfg,desktop_factory=Desktop,client_factory=Client)
+    a.session='a'*24;a._run('continuous',cfg,a.cancel)
+    assert captured['mount_target'] is True and captured['inventory_closed']
+    assert captured['activity']=='return' and captured['destination']=='Lymhurst'
+    assert captured['context']['director']['goal']['purpose']=='sell'
+    assert captured['context']['director']['desired_mount'] is True
+    assert captured['context']['next_exit']['zone']=='Lymhurst'
+    assert a.actions==0 and a.state=='stopped'

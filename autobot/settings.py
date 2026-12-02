@@ -30,6 +30,7 @@ class Settings(BaseModel):
     movement_button: Literal['left','right'] = 'right'
     attack_button: Literal['left','right'] = 'right'
     observe_only: bool = False
+    manage_session: bool = True
     allowed_zones: list[Literal['blue','yellow','red','black','orange']] = Field(default_factory=lambda:['blue','yellow'])
     allowed_resources: list[Literal['wood','ore','hide','fiber','rock','crop']] = Field(default_factory=lambda:['wood','ore','hide','fiber','rock'])
     max_resource_tier: int = Field(default=3,ge=1,le=8)
