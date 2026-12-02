@@ -130,3 +130,28 @@ um PNG. Nenhum metodo ignora a verificacao de foco, janela ou imagem preta.
 Nao ha garantia de captura no Tibia: se ambas as APIs retornarem preto/erro,
 o bot continua bloqueado e o motivo fica no relatorio. Captura de janela sintetica
 nos testes Windows nao valida o comportamento do seu cliente do jogo.
+
+CAPTURA NATIVA POR INSERT (0.3.14)
+Para clientes que devolvem preto nas APIs do Windows, o painel oferece outra fonte:
+"Prints nativos do Tibia - Insert". A pasta e sugerida pelo LOCALAPPDATA do usuario;
+confira a pasta screenshots do seu Tibia e clique em Aplicar fonte. A escolha fica
+salva localmente e vale para diagnostico, teste de deslocamento e sessao visual.
+
+Insert deve estar vinculado a Take Screenshot no jogo. Deixe o personagem conectado
+e feche menus antes de testar. No Tibia, desmarque Only Capture Game Window para
+incluir a interface completa e desative Keep Backlog para evitar multiplos arquivos.
+A contagem de Alt+Tab continua valendo antes da primeira tecla.
+
+Nessa fonte, Diagnosticar captura pressiona Insert (sem cliques de jogo). Cada leitura
+solicita um print novo e aguarda um PNG novo/atualizado terminar de gravar. Imagens
+anteriores, pretas, incompletas ou com tamanho diferente da area cliente nao sao
+aceitas para atuar. O relatorio distingue solicitacoes de captura e comandos do jogo.
+Nao ha leitura de memoria nem alteracao do cliente ou das protecoes do sistema.
+
+Os arquivos do Tibia sao preservados. Para limitar uso de disco: intervalo minimo
+1 s entre solicitacoes, limite 512 MB de novos arquivos por sessao e reserva minima
+512 MB livres. Ao atingir limite ou perder foco/cancelar, novas entradas param.
+
+O teste Windows usa uma janela sintetica que recebe Insert de verdade e grava dois
+PNGs para confirmar o fluxo; isso nao valida o Tibia real ou uma rotina de caca.
+O perfil de fabrica continua sem regras e trajetos de caca configurados.

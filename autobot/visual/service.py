@@ -222,7 +222,7 @@ class VisualService:
             deadline=time.monotonic()+30
             while True:
                 if cancel.is_set():raise InputCancelled('Diagnóstico cancelado.')
-                self._update('capturing','Verificando os métodos de captura do Windows; nenhum comando será enviado.')
+                self._update('capturing','Capturando pela fonte selecionada. No modo nativo, Insert solicita um print ao Tibia; sem cliques de jogo.')
                 try:frame=desktop.capture()
                 except WaitingForGame as exc:
                     self._update('waiting_focus',str(exc))
@@ -232,7 +232,7 @@ class VisualService:
                 if cancel.is_set():raise InputCancelled('Diagnóstico cancelado após a captura.')
                 images.append(image_payload(frame.image))
                 events.append({'kind':'capture','window':frame.window,'resolution':list(frame.image.shape[1::-1])})
-                state,note='capture_ready','O Windows forneceu uma imagem não preta. Confira a imagem no relatório antes do teste de deslocamento.'
+                state,note='capture_ready','A fonte selecionada forneceu uma imagem não preta. Confira a imagem no relatório antes do teste de deslocamento.'
                 break
         except (InputCancelled,InputFocusLost) as exc:state,note='cancelled',str(exc)
         except Exception as exc:state,note='failed',redact_text(exc)

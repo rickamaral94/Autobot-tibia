@@ -7,6 +7,8 @@ import sys
 import threading
 import time
 import tkinter as tk
+import tempfile
+from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from autobot.core.commands import InputCancelled, InputFocusLost
@@ -36,11 +38,11 @@ def main():
         # Forçar a alternativa: comprovar API nativa e recorte na janela sintética.
         wgc=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True,
             capture_factory=lambda r:lambda:np.zeros((r.h,r.w,3),np.uint8),wgc_factory=WgcCapture)
-        def wgc_with_window_pump():
+        def capture_with_window_pump(reader):
             # Como no produto: captura em worker; a janela alvo mantém seu loop ativo.
             result=[];errors=[]
             def work():
-                try:result.append(wgc.capture())
+                try:result.append(reader.capture())
                 except Exception as exc:errors.append(exc)
             worker=threading.Thread(target=work,daemon=True);worker.start()
             deadline=time.monotonic()+8
@@ -50,15 +52,31 @@ def main():
             assert not worker.is_alive(),'worker WGC não encerrou'
             if errors:raise errors[0]
             return result[0]
-        wgc_frame=wgc_with_window_pump()
+        wgc_frame=capture_with_window_pump(wgc)
         # Uma segunda captura comprova liberação da primeira sessão nativa.
-        second=wgc_with_window_pump()
+        second=capture_with_window_pump(wgc)
         assert second.captured_at>wgc_frame.captured_at
 
         assert wgc.last_capture['selected']=='windows_graphics_capture',wgc.last_capture
         assert wgc_frame.image.shape==(600,800,3),wgc_frame.image.shape
         assert np.max(np.abs(wgc_frame.image[300,400].astype(int)-[0,144,80]))<=3,wgc_frame.image[300,400]
 
+        inserts=[]
+        with tempfile.TemporaryDirectory(prefix='autobot-native-capture-') as folder:
+            older=Path(folder)/'older.png';Image.new('RGB',(800,600),'red').save(older)
+            def screenshot(event):
+                inserts.append(True)
+                Image.fromarray(d.capture().image).save(Path(folder)/f'new-{len(inserts)}.png')
+            root.bind('<Insert>',screenshot)
+            native=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True,native_folder=folder)
+            first_native=capture_with_window_pump(native)
+            second_native=capture_with_window_pump(native)
+            assert len(inserts)==2 and native.last_capture['native_capture_requests']==2
+            assert native.last_capture['selected']=='tibia_screenshots'
+            assert second_native.captured_at>first_native.captured_at
+            assert np.max(np.abs(first_native.image[300,400].astype(int)-[0,144,80]))<=3
+            assert older.exists() and len(list(Path(folder).glob('*.png')))==3
+        root.unbind('<Insert>')
         cancel=threading.Event();cancel.set()
         try:d.click(frame,400,300,cancel)
         except InputCancelled:pass
@@ -73,7 +91,7 @@ def main():
         try:d.click(frame,400,300,threading.Event())
         except InputFocusLost:pass
         else:raise AssertionError('janela redimensionada aceitou clique antigo')
-        print(json.dumps({'native_client_capture':True,'native_wgc_capture':True,'wgc_client_crop':True,'actual_click_received':True,
+        print(json.dumps({'native_client_capture':True,'native_insert_received':len(inserts),'fresh_png_handoff':True,'native_wgc_capture':True,'wgc_client_crop':True,'actual_click_received':True,
             'clicks':clicks,'cancel_blocks_input':True,'resize_blocks_stale_click':True,
             'scope':'synthetic Windows window, not Tibia gameplay'}))
     finally:root.destroy()

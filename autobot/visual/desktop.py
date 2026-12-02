@@ -15,6 +15,7 @@ from ..io.desktop import DesktopInput
 from ..perception.screen import capture_quality, mss_capture
 from ..core.eventlog import redact_text
 from .wgc import WgcCapture
+from .native_screenshots import NativeScreenshots,CaptureSignal
 
 
 class WaitingForGame(ValueError):
@@ -73,7 +74,7 @@ class Frame:
 
 
 class WindowDesktop:
-    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None):
+    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None,native_folder=None):
         self.rx=re.compile(title_regex) if title_regex else None
         self.parent_ok=parent_ok
         self.require_character_title=require_character_title
@@ -82,6 +83,7 @@ class WindowDesktop:
         self._capture=None;self._geometry=None
         self.wgc_factory=wgc_factory or (WgcCapture if platform.system()=='Windows' and capture_factory is mss_capture else None)
         self.last_capture={}
+        self.native_source=NativeScreenshots(native_folder,self._take_screenshot) if native_folder else None
 
     def _window(self):
         if not self.parent_ok():raise InputCancelled('execução cancelada pelo controlador')
@@ -105,6 +107,20 @@ class WindowDesktop:
             metrics={'black_fraction':round(float((sample.max(axis=2)<12).mean()),4),
                      'mean_brightness':round(float(sample.mean()),2),'resolution':list(image.shape[1::-1])}
             return capture_quality(image),metrics
+        if self.native_source is not None:
+            try:
+                image,started=self.native_source.grab(before,lambda:self._window()==before)
+                problem,metrics=validate(image)
+                self.last_capture['attempts'].append({'backend':'tibia_screenshots','ok':not problem,'error':problem,**metrics})
+                if problem:raise ValueError(problem)
+                self.last_capture['selected']='tibia_screenshots'
+                return Frame(image,before,started)
+            except (WaitingForGame,InputCancelled,InputFocusLost):raise
+            except Exception as exc:
+                if not self.last_capture['attempts']:
+                    self.last_capture['attempts'].append({'backend':'tibia_screenshots','ok':False,'error':redact_text(exc)})
+                raise
+            finally:self.last_capture.update(self.native_source.status())
         started=time.monotonic()
         try:
             if geometry!=self._geometry or self._capture is None:
@@ -136,6 +152,14 @@ class WindowDesktop:
         raise ValueError('Captura indisponível pelos métodos do Windows: '+
                          '; '.join(row['backend']+': '+str(row.get('error')) for row in self.last_capture['attempts'])+
                          '. O relatório contém o diagnóstico de cada método; nenhuma ação foi enviada.')
+
+    def _take_screenshot(self,window,valid):
+        class Guard:
+            def focused(self,**kwargs):return valid()
+        calibration=SimpleNamespace(input=SimpleNamespace(key_hold_s=.03))
+        backend=DesktopInput(calibration,Guard(),controller_factory=self.input_factory)
+        backend.set_cancel_event(CaptureSignal(valid))
+        backend.press('insert')
 
     def _input(self,frame,x,y,cancel):
         desktop=self
