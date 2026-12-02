@@ -67,7 +67,7 @@ def test_low_disk_and_session_budget_block_insert_before_trigger(tmp_path):
     s.disk_usage=lambda p:SimpleNamespace(free=10)
     with pytest.raises(ValueError,match='livres'):s.grab(window(),lambda:True)
     trigger.assert_not_called()
-    s.disk_usage=lambda p:SimpleNamespace(free=2**31);s.new_bytes=s.MAX_SESSION_BYTES
+    s.disk_usage=lambda p:SimpleNamespace(free=2**31);s.retention.enabled=False;s.new_bytes=s.MAX_SESSION_BYTES
     with pytest.raises(ValueError,match='limite'):s.grab(window(),lambda:True)
     trigger.assert_not_called()
 
@@ -112,7 +112,7 @@ def test_native_source_options_authentication_validation_and_persistence(tmp_pat
     srv=PanelServer(app,port=0)
     threading.Thread(target=srv.serve_forever,daemon=True).start()
     url=f'http://127.0.0.1:{srv.httpd.server_address[1]}'
-    options={'source':'tibia_screenshots','directory':str(tmp_path)}
+    options={'source':'tibia_screenshots','directory':str(tmp_path),'cleanup_previous':True}
     try:
         assert call(url+'/api/visual/options')[0]==403
         assert call(url+'/api/visual/options',options)[0]==403
@@ -163,3 +163,94 @@ def test_backlog_or_concurrent_screenshots_are_not_mistaken_for_current_frame(tm
     s=source(tmp_path,trigger)
     with pytest.raises(ValueError,match='Mais de um PNG'):s.grab(window(),lambda:True)
     assert s.frames==0 and s.recent_files==['backlog.png','current.png']
+
+
+def test_reported_125_percent_image_maps_to_physical_client(tmp_path):
+    from autobot.visual.desktop import Frame
+    w={**window(),'w':1920,'h':991,'monitor_scale_percent':125}
+    s=source(tmp_path,lambda *a:png(tmp_path/'scaled.png',size=(1536,793)))
+    image,ts=s.grab(w,lambda:True)
+    assert image.shape==(793,1536,3)
+    frame=Frame(image,w,ts)
+    assert frame.client_point(500,500)==(960,495)
+    assert frame.client_point(750,250)==(1440,247)
+
+
+def test_scaled_image_needs_independent_windows_scale(tmp_path):
+    s=source(tmp_path,lambda *a:png(tmp_path/'scaled.png',size=(1536,793)))
+    with pytest.raises(ValueError,match='escala informada'):
+        s.grab({**window(),'w':1920,'h':991},lambda:True)
+
+
+def test_native_desktop_keeps_logical_pixels_and_uses_physical_mouse_coordinates(tmp_path):
+    state={**window(),'w':1920,'h':991,'monitor_scale_percent':125}
+    kb=Mock();mouse=Mock()
+    kb.press.side_effect=lambda key:png(tmp_path/'scaled.png',size=(1536,793))
+    d=WindowDesktop('^Tibia',info_fn=lambda:dict(state),native_folder=tmp_path,
+                    input_factory=lambda:(kb,mouse),point_checker=lambda *a:True)
+    frame=d.capture()
+    assert frame.image.shape==(793,1536,3) and d.last_capture['coordinate_mapping']['applied_scale_percent']==125
+    kb.press.side_effect=None
+    d.click(frame,*frame.client_point(500,500),threading.Event())
+    assert mouse.position==(state['x']+960,state['y']+495)
+    mouse.click.assert_called_once_with('left')
+
+
+def test_cleanup_keeps_latest_and_preserves_files_that_predated_bot(tmp_path):
+    old=tmp_path/'personal.png';png(old,color='red');original=old.read_bytes();count=[0]
+    def trigger(*a):count[0]+=1;png(tmp_path/f'bot-{count[0]}.png')
+    s=source(tmp_path,trigger)
+    for _ in range(4):s.grab(window(),lambda:True)
+    assert sorted(p.name for p in tmp_path.glob('*.png'))==['bot-4.png','personal.png']
+    assert old.read_bytes()==original and s.status()['previous_pngs_deleted']==3
+
+
+def test_cleanup_survives_new_session_and_preserves_edited_previous_file(tmp_path):
+    image_dir=tmp_path/'shots';image_dir.mkdir();state=tmp_path/'state.json'
+    a=source(image_dir,lambda *args:png(image_dir/'first.png'),state_path=state)
+    a.grab(window(),lambda:True)
+    b=source(image_dir,lambda *args:png(image_dir/'second.png'),state_path=state)
+    b.grab(window(),lambda:True)
+    assert not (image_dir/'first.png').exists()
+    png(image_dir/'second.png',color='blue')
+    c=source(image_dir,lambda *args:png(image_dir/'third.png'),state_path=state)
+    c.grab(window(),lambda:True)
+    assert (image_dir/'second.png').exists() and (image_dir/'third.png').exists()
+    assert c.status()['changed_files_preserved']>=1
+
+
+def test_failed_cleanup_blocks_further_insert_requests(tmp_path,monkeypatch):
+    from pathlib import Path
+    count=[0]
+    def trigger(*a):count[0]+=1;png(tmp_path/f'bot-{count[0]}.png')
+    s=source(tmp_path,trigger);s.grab(window(),lambda:True)
+    unlink=Path.unlink
+    def locked(path,*a,**kw):
+        if path.name=='bot-1.png':raise PermissionError('locked fixture')
+        return unlink(path,*a,**kw)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path,'unlink',locked)
+        with pytest.raises(ValueError,match='apagar o print'):s.grab(window(),lambda:True)
+        with pytest.raises(ValueError,match='apagar o print'):s.grab(window(),lambda:True)
+        assert count[0]==2
+    s.grab(window(),lambda:True)
+    assert count[0]==3 and len(list(tmp_path.glob('bot-*.png')))==1
+
+
+def test_corrupt_cleanup_state_never_claims_or_deletes_historical_png(tmp_path):
+    state=tmp_path/'state.json';state.write_text('[]')
+    old=tmp_path/'personal.png';png(old,color='red')
+    s=source(tmp_path,lambda *a:png(tmp_path/'new.png'),state_path=state)
+    s.grab(window(),lambda:True)
+    assert old.exists() and (tmp_path/'new.png').exists()
+
+
+def test_modified_bytes_with_original_size_and_timestamp_are_preserved(tmp_path):
+    import os
+    from autobot.visual.capture_cleanup import RollingPrints
+    p=tmp_path/'owned.png';p.write_bytes(b'original')
+    fp=(p.stat().st_size,p.stat().st_mtime_ns)
+    r=RollingPrints(tmp_path);r.remember(p.name,fp,p.read_bytes(),{})
+    p.write_bytes(b'modified');os.utime(p,ns=(fp[1],fp[1]))
+    r.preflight()
+    assert p.read_bytes()==b'modified' and not r.owned

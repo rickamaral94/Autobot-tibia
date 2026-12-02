@@ -16,6 +16,7 @@ from ..perception.screen import capture_quality, mss_capture
 from ..core.eventlog import redact_text
 from .wgc import WgcCapture
 from .native_screenshots import NativeScreenshots,CaptureSignal
+from .capture_geometry import native_mapping
 
 
 class WaitingForGame(ValueError):
@@ -32,12 +33,34 @@ def _user32():
         ('GetWindowTextW',[w.HWND,w.LPWSTR,ctypes.c_int],ctypes.c_int),
         ('GetClientRect',[w.HWND,ctypes.POINTER(w.RECT)],w.BOOL),
         ('ClientToScreen',[w.HWND,ctypes.POINTER(w.POINT)],w.BOOL),('IsIconic',[w.HWND],w.BOOL),
+        ('MonitorFromWindow',[w.HWND,w.DWORD],w.HANDLE),
         ('WindowFromPoint',[w.POINT],w.HWND),('GetAncestor',[w.HWND,w.UINT],w.HWND)):
         fn=getattr(u,name);fn.argtypes=args;fn.restype=ret
     if hasattr(u,'SetThreadDpiAwarenessContext'):
         u.SetThreadDpiAwarenessContext.argtypes=[ctypes.c_void_p]
         u.SetThreadDpiAwarenessContext.restype=ctypes.c_void_p
     return u
+
+
+@lru_cache(maxsize=1)
+def _scale_api():
+    import ctypes
+    from ctypes import wintypes as w
+    shcore=ctypes.WinDLL('shcore',use_last_error=True)
+    fn=shcore.GetScaleFactorForMonitor
+    fn.argtypes=[w.HANDLE,ctypes.POINTER(ctypes.c_int)];fn.restype=ctypes.c_long
+    return fn
+
+
+def monitor_scale(hwnd):
+    import ctypes
+    try:
+        handle=_user32().MonitorFromWindow(hwnd,2)
+        percent=ctypes.c_int()
+        if handle and _scale_api()(handle,ctypes.byref(percent))==0 and 100<=percent.value<=500:
+            return percent.value
+    except (OSError,AttributeError):pass
+    return None
 
 
 def window_info():
@@ -56,7 +79,8 @@ def window_info():
     if not u.GetClientRect(hwnd,ctypes.byref(rect)) or not u.ClientToScreen(hwnd,ctypes.byref(origin)):
         raise WaitingForGame('Não foi possível localizar a área cliente do Tibia.')
     return {'handle':int(hwnd),'title':text.value,'x':origin.x,'y':origin.y,
-            'w':rect.right-rect.left,'h':rect.bottom-rect.top}
+            'w':rect.right-rect.left,'h':rect.bottom-rect.top,
+            'monitor_scale_percent':monitor_scale(hwnd)}
 
 
 def point_belongs_to_window(window,x,y):
@@ -72,9 +96,15 @@ class Frame:
     window: dict
     captured_at: float
 
+    def client_point(self,x,y):
+        if isinstance(x,bool) or isinstance(y,bool) or not 0<=x<=1000 or not 0<=y<=1000:
+            raise ValueError('coordenadas normalizadas fora de [0,1000]')
+        return (min(self.window['w']-1,int(x*self.window['w']/1000)),
+                min(self.window['h']-1,int(y*self.window['h']/1000)))
+
 
 class WindowDesktop:
-    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None,native_folder=None):
+    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None,native_folder=None,native_state_path=None,cleanup_previous=True):
         self.rx=re.compile(title_regex) if title_regex else None
         self.parent_ok=parent_ok
         self.require_character_title=require_character_title
@@ -83,7 +113,7 @@ class WindowDesktop:
         self._capture=None;self._geometry=None
         self.wgc_factory=wgc_factory or (WgcCapture if platform.system()=='Windows' and capture_factory is mss_capture else None)
         self.last_capture={}
-        self.native_source=NativeScreenshots(native_folder,self._take_screenshot) if native_folder else None
+        self.native_source=NativeScreenshots(native_folder,self._take_screenshot,state_path=native_state_path,cleanup_previous=cleanup_previous) if native_folder else None
 
     def _window(self):
         if not self.parent_ok():raise InputCancelled('execução cancelada pelo controlador')
@@ -100,9 +130,11 @@ class WindowDesktop:
         before=self._window()
         self.last_capture={'attempts':[],'selected':None}
         geometry=(before['x'],before['y'],before['w'],before['h'])
-        def validate(image):
+        def validate(image,native=False):
             if self._window()!=before:raise WaitingForGame('A janela mudou durante a captura; aguardando nova imagem.')
-            if image.shape[:2]!=(before['h'],before['w']):raise ValueError('captura com dimensões diferentes da área cliente')
+            if native:
+                self.last_capture['coordinate_mapping']=native_mapping(image.shape[1::-1],before)
+            elif image.shape[:2]!=(before['h'],before['w']):raise ValueError('captura com dimensões diferentes da área cliente')
             sample=image[::max(1,image.shape[0]//90),::max(1,image.shape[1]//160),:3]
             metrics={'black_fraction':round(float((sample.max(axis=2)<12).mean()),4),
                      'mean_brightness':round(float(sample.mean()),2),'resolution':list(image.shape[1::-1])}
@@ -110,7 +142,7 @@ class WindowDesktop:
         if self.native_source is not None:
             try:
                 image,started=self.native_source.grab(before,lambda:self._window()==before)
-                problem,metrics=validate(image)
+                problem,metrics=validate(image,native=True)
                 self.last_capture['attempts'].append({'backend':'tibia_screenshots','ok':not problem,'error':problem,**metrics})
                 if problem:raise ValueError(problem)
                 self.last_capture['selected']='tibia_screenshots'

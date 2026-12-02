@@ -14,12 +14,15 @@ from pydantic import BaseModel, ConfigDict
 from typing import Literal
 
 from ..core.commands import InputCancelled, InputFocusLost
+from .capture_geometry import native_mapping
+from .capture_cleanup import RollingPrints
 
 
 class CaptureOptions(BaseModel):
     model_config = ConfigDict(extra='forbid')
     source: Literal['windows', 'tibia_screenshots'] = 'windows'
     directory: str = ''
+    cleanup_previous: bool = True
 
     def checked_folder(self):
         raw=self.directory.strip()
@@ -54,16 +57,18 @@ class NativeScreenshots:
     MAX_SESSION_BYTES=512*1024*1024
     MIN_FREE_BYTES=512*1024*1024
 
-    def __init__(self,folder,trigger,timeout_s=5,min_interval_s=1,disk_usage=shutil.disk_usage):
+    def __init__(self,folder,trigger,timeout_s=5,min_interval_s=.2,disk_usage=shutil.disk_usage,state_path=None,cleanup_previous=True):
         self.folder=Path(folder).resolve();self.trigger=trigger
         self.timeout_s=timeout_s;self.min_interval_s=min_interval_s;self.disk_usage=disk_usage
         self.lock=threading.Lock();self.last_request=-1e9
-        self.requests=0;self.frames=0;self.new_bytes=0;self._sizes={};self.last_file=None;self.recent_files=[]
+        self.retention=RollingPrints(self.folder,state_path,cleanup_previous)
+        self.latency_s=0.;self.requests=0;self.frames=0;self.new_bytes=0;self._sizes={};self.last_file=None;self.recent_files=[]
 
     def status(self):
         return {'capture_key':'insert','native_capture_requests':self.requests,'native_frames_received':self.frames,
-                'new_file_bytes':self.new_bytes,'max_session_bytes':self.MAX_SESSION_BYTES,
-                'file':self.last_file,'recent_files':list(self.recent_files),'directory':str(self.folder)}
+                'new_file_bytes':self.new_bytes,'max_session_bytes':None if self.retention.enabled else self.MAX_SESSION_BYTES,
+                'file':self.last_file,'recent_files':list(self.recent_files),'directory':str(self.folder),
+                'capture_latency_s':round(self.latency_s,3),'minimum_interval_s':self.min_interval_s,**self.retention.status()}
 
     def _scan(self):
         out={}
@@ -84,9 +89,10 @@ class NativeScreenshots:
         try:
             self._check(valid)
             if not self.folder.is_dir():raise ValueError('pasta de screenshots não encontrada')
-            if self.new_bytes>=self.MAX_SESSION_BYTES:raise ValueError('limite de 512 MB de prints novos nesta sessão atingido; nenhuma tecla adicional enviada')
+            self.retention.preflight(valid)
+            if not self.retention.enabled and self.new_bytes>=self.MAX_SESSION_BYTES:raise ValueError('limite de 512 MB de prints novos nesta sessão atingido; nenhuma tecla adicional enviada')
             if self.disk_usage(self.folder).free<self.MIN_FREE_BYTES:raise ValueError('menos de 512 MB livres no disco; captura nativa suspensa')
-            while time.monotonic()-self.last_request<self.min_interval_s:
+            while time.monotonic()-self.last_request<max(self.min_interval_s,min(2.,self.latency_s*1.25)):
                 self._check(valid);time.sleep(.025)
             # Nunca aceitar o último PNG existente como se fosse uma captura atual.
             started=time.monotonic();baseline=self._scan()
@@ -98,6 +104,7 @@ class NativeScreenshots:
             while time.monotonic()<deadline:
                 self._check(valid)
                 current=self._scan()
+                self._sizes={n:v for n,v in self._sizes.items() if n in current}
                 changed={n:fp for n,fp in current.items() if n not in baseline or baseline[n]!=fp}
                 self.recent_files=sorted(changed)[-10:]
                 if len(changed)>1:
@@ -106,7 +113,7 @@ class NativeScreenshots:
                 for name,fp in changed.items():
                     old=self._sizes.get(name,0)
                     self.new_bytes+=max(0,fp[0]-old);self._sizes[name]=max(old,fp[0])
-                if self.new_bytes>self.MAX_SESSION_BYTES:raise ValueError('limite de 512 MB de prints novos atingido; captura suspensa')
+                if not self.retention.enabled and self.new_bytes>self.MAX_SESSION_BYTES:raise ValueError('limite de 512 MB de prints novos atingido; captura suspensa')
                 for name,fp in sorted(changed.items(),key=lambda row:row[1][1],reverse=True):
                     if previous.get(name)!=fp or fp[0]<=0 or time.monotonic()-last_change<.12:continue
                     if fp[0]>self.MAX_FILE_BYTES:raise ValueError('PNG da captura excede 32 MB')
@@ -118,16 +125,21 @@ class NativeScreenshots:
                         if len(raw)>self.MAX_FILE_BYTES or (after.st_size,after.st_mtime_ns)!=fp:continue
                         with Image.open(io.BytesIO(raw)) as im:
                             if im.format!='PNG':raise ValueError('arquivo novo não é um PNG válido')
-                            if im.size!=(window['w'],window['h']):
-                                raise ValueError(f'Print nativo {im.width}x{im.height}; área cliente {window["w"]}x{window["h"]}. '
-                                                 'Desmarque Only Capture Game Window para incluir a interface completa. Não será aplicada escala estimada.')
+                            dimensions=im.size
                             im.verify()
-                        with Image.open(io.BytesIO(raw)) as im:
-                            image=np.asarray(im.convert('RGB')).copy()
                     except (OSError,UnidentifiedImageError,SyntaxError) as exc:
                         last_error='PNG ainda não terminou de ser gravado: '+str(exc);continue
                     self._check(valid)
-                    self.frames+=1;self.last_file=name
+                    self.last_file=name
+                    self.retention.remember(name,fp,raw,baseline,valid)
+                    native_mapping(dimensions,window)
+                    try:
+                        with Image.open(io.BytesIO(raw)) as im:image=np.asarray(im.convert('RGB')).copy()
+                    except (OSError,SyntaxError) as exc:
+                        last_error='PNG ainda ilegível: '+str(exc);continue
+                    self._check(valid)
+                    self.latency_s=time.monotonic()-self.last_request
+                    self.frames+=1
                     return image,started
                 previous=changed
                 time.sleep(.04)

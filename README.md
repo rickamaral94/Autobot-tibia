@@ -1,7 +1,8 @@
 # Autobot
 
-**Windows sem Python/CMD:** a versão 0.3.14 inclui um executável portátil `Autobot.exe`,
-com inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
+**Windows sem Python/CMD:** a versão 0.3.15 inclui um executável portátil `Autobot.exe`,
+com captura pelo Insert do Tibia, correção de escala do Windows, limpeza do print anterior,
+inicializador gráfico, perfis editáveis e logs preservados em `%LOCALAPPDATA%\AutobotTibia`.
 O workflow Windows compila e testa o pacote antes de publicar a pré-release.
 Instruções: [WINDOWS.txt](docs/WINDOWS.txt).
 

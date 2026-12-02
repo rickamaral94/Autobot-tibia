@@ -107,7 +107,7 @@ Referências: [biblioteca](https://github.com/NiiightmareXD/windows-capture/tree
 [limites DWM](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmgetwindowattribute).
 
 
-## Fonte nativa — 0.3.14
+## Fonte nativa — 0.3.15
 
 A fonte `tibia_screenshots` é explicitamente selecionada e salva em
 `logs/visual/capture-options.json` pelo painel. O padrão continua sendo Windows;
@@ -118,8 +118,12 @@ A API de opções exige token e impede alterações enquanto há worker visual a
 Cada captura verifica janela/foco, fotografa os metadados PNG da pasta, envia o
 Insert configurado pelo usuário para Take Screenshot e espera um arquivo novo ou
 alterado, com duas leituras estáveis de tamanho/data. O PNG precisa decodificar por
-completo, ser não preto e corresponder exatamente à área cliente. Não há escala
-adivinhada nem reutilização da última imagem. O timestamp é anterior à solicitação,
+completo e ser não preto. As dimensões precisam corresponder à área cliente física
+ou à escala do monitor confirmada por `GetScaleFactorForMonitor` (tolerância de
+1 pixel para arredondamento). O PNG é mantido na resolução original; coordenadas
+normalizadas são mapeadas para cliques físicos. Sem confirmação independente do
+Windows, dimensões divergentes continuam bloqueadas. Não há escala adivinhada
+nem reutilização da última imagem. O timestamp é anterior à solicitação,
 conservando a idade da evidência. Insert é uma tecla especial, liberada mesmo após
 cancelamento/falha de foco. F12 e os controles do painel continuam cancelando o fluxo.
 
@@ -129,12 +133,20 @@ A origem vale também para os demais modos visuais. A IA, as regras do controlad
 e os requisitos de perfil/observação continuam os mesmos; nenhuma rotina de caça
 é criada pelo carregamento de um PNG.
 
-A fonte preserva os arquivos do usuário. Há intervalo mínimo de 1 s, orçamento de
-512 MB de novos PNGs por sessão e reserva de 512 MB livres, com parada ao atingir
-os limites. Keep Backlog e capturas automáticas devem ser desativados para não misturar quadros. Uma rajada com vários PNGs novos é rejeitada, sem escolher arbitrariamente o mais recente. Quadros
+A opção `cleanup_previous`, ativada por padrão, mantém o último PNG solicitado
+pelo robô e apaga o anterior apenas depois de receber e verificar o novo. Arquivos
+preexistentes e arquivos editados são preservados. Um registro persistente de
+nome, tamanho, data e SHA-256 permite limpar o último print de uma sessão anterior.
+Falha de exclusão interrompe novas solicitações até que a limpeza funcione.
+
+As capturas são sob demanda, limitadas a até 5 solicitações/s; o intervalo aumenta
+conforme a latência de gravação. Isso não implica inferência de IA a 5 FPS. Com
+limpeza não há teto cumulativo de 512 MB; a reserva mínima de 512 MB livres
+permanece. Desativar a limpeza conserva os novos PNGs e o limite cumulativo de
+512 MB por sessão. Keep Backlog e capturas automáticas devem ser desativados para não misturar quadros. Uma rajada com vários PNGs novos é rejeitada, sem escolher arbitrariamente o mais recente. Quadros
 parciais, diretórios remotos/ausentes, ausência de PNG novo e dimensões erradas
 produzem mensagens no relatório e não autorizam movimentos.
 
 A validação nativa Windows mantém uma janela sintética ativa enquanto um worker
 envia dois Inserts físicos; a janela grava PNGs atuais e o leitor confirma cor,
-frescor e preservação do arquivo anterior. Isso não confirma o fluxo no Tibia real.
+frescor, exclusão do PNG anterior do robô e preservação do arquivo preexistente. Isso não confirma o fluxo no Tibia real.

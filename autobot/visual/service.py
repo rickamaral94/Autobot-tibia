@@ -142,8 +142,7 @@ class VisualService:
                     event('discarded',reason='scene_changed_before_click',distance=distance)
                     history.append({'result':'janela/cena mudou; nenhuma ação enviada'})
                     continue
-                x=min(fresh.window['w']-1,int(decision.x*fresh.window['w']/1000))
-                y=min(fresh.window['h']-1,int(decision.y*fresh.window['h']/1000))
+                x,y=fresh.client_point(decision.x,decision.y)
                 if cancel.is_set():raise InputCancelled('Teste visual cancelado.')
                 desktop.click(fresh,x,y,cancel)
                 with self.lock:self._clicks+=1
