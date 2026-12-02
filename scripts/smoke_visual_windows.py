@@ -11,6 +11,8 @@ import tkinter as tk
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from autobot.core.commands import InputCancelled, InputFocusLost
 from autobot.visual.desktop import WindowDesktop
+from autobot.visual.wgc import WgcCapture
+import numpy as np
 
 
 def main():
@@ -31,6 +33,32 @@ def main():
         u.SetForegroundWindow(hwnd)
         d=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True)
         frame=d.capture()
+        # Forçar a alternativa: comprovar API nativa e recorte na janela sintética.
+        wgc=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True,
+            capture_factory=lambda r:lambda:np.zeros((r.h,r.w,3),np.uint8),wgc_factory=WgcCapture)
+        def wgc_with_window_pump():
+            # Como no produto: captura em worker; a janela alvo mantém seu loop ativo.
+            result=[];errors=[]
+            def work():
+                try:result.append(wgc.capture())
+                except Exception as exc:errors.append(exc)
+            worker=threading.Thread(target=work,daemon=True);worker.start()
+            deadline=time.monotonic()+8
+            while worker.is_alive() and time.monotonic()<deadline:
+                canvas.create_rectangle(5,5,15,15,fill='#405060',tags='pulse')
+                root.update();canvas.delete('pulse');time.sleep(.01)
+            assert not worker.is_alive(),'worker WGC não encerrou'
+            if errors:raise errors[0]
+            return result[0]
+        wgc_frame=wgc_with_window_pump()
+        # Uma segunda captura comprova liberação da primeira sessão nativa.
+        second=wgc_with_window_pump()
+        assert second.captured_at>wgc_frame.captured_at
+
+        assert wgc.last_capture['selected']=='windows_graphics_capture',wgc.last_capture
+        assert wgc_frame.image.shape==(600,800,3),wgc_frame.image.shape
+        assert np.max(np.abs(wgc_frame.image[300,400].astype(int)-[0,144,80]))<=3,wgc_frame.image[300,400]
+
         cancel=threading.Event();cancel.set()
         try:d.click(frame,400,300,cancel)
         except InputCancelled:pass
@@ -45,7 +73,7 @@ def main():
         try:d.click(frame,400,300,threading.Event())
         except InputFocusLost:pass
         else:raise AssertionError('janela redimensionada aceitou clique antigo')
-        print(json.dumps({'native_client_capture':True,'actual_click_received':True,
+        print(json.dumps({'native_client_capture':True,'native_wgc_capture':True,'wgc_client_crop':True,'actual_click_received':True,
             'clicks':clicks,'cancel_blocks_input':True,'resize_blocks_stale_click':True,
             'scope':'synthetic Windows window, not Tibia gameplay'}))
     finally:root.destroy()

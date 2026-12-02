@@ -31,6 +31,7 @@ def environment_report() -> dict:
         "sistema": platform.system(), "versao_so": platform.release(), "maquina": platform.machine(),
         "python": sys.version.split()[0],
         "mss_captura": has("mss"), "pynput_entrada": has("pynput"),
+        "windows_graphics_capture": has("windows_capture") if platform.system()=="Windows" else False,
         "xdotool": bool(shutil.which("xdotool")) if platform.system() == "Linux" else None,
         "observacao": "Cliente, versão e servidor são lidos do perfil do servidor (client.*) e "
                       "precisam ser confirmados pelo usuário.",

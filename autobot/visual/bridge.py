@@ -312,6 +312,7 @@ class FullSession:
             event('finished', state=state, note=note)
             report = {'format': 'autobot.visual.v2', 'app_version': __version__, 'session': session,
                       'mode': 'autobot_full_controller', 'model': client.model, 'goal': goal,
+                      'capture_diagnostics': getattr(desktop, 'last_capture', {}),
                       'metadata': metadata, 'result': state, 'note': note,
                       'events': list(self.events), 'capabilities': self.rows,
                       'controller': self.latest_status, 'actions_sent': self.service._clicks,

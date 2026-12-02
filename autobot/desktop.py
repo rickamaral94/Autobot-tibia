@@ -106,7 +106,7 @@ def self_test(directory: Path) -> dict:
     image = np.zeros((calibration.resolution[1], calibration.resolution[0], 3), dtype=np.uint8)
     ScreenPerception(calibration, lambda: image, ManualClock(0)).read()
     if getattr(sys, "frozen", False):
-        assert environment["mss_captura"] and environment["pynput_entrada"], environment
+        assert environment["mss_captura"] and environment["pynput_entrada"] and environment["windows_graphics_capture"], environment
         import importlib
         importlib.import_module("mss.windows")
     service = DesktopService(directory)

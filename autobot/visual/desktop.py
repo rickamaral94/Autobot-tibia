@@ -13,6 +13,8 @@ import numpy as np
 from ..core.commands import InputCancelled, InputFocusLost
 from ..io.desktop import DesktopInput
 from ..perception.screen import capture_quality, mss_capture
+from ..core.eventlog import redact_text
+from .wgc import WgcCapture
 
 
 class WaitingForGame(ValueError):
@@ -71,13 +73,15 @@ class Frame:
 
 
 class WindowDesktop:
-    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window):
+    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None):
         self.rx=re.compile(title_regex) if title_regex else None
         self.parent_ok=parent_ok
         self.require_character_title=require_character_title
         self.point_checker=point_checker
         self.info_fn=info_fn;self.capture_factory=capture_factory;self.input_factory=input_factory
         self._capture=None;self._geometry=None
+        self.wgc_factory=wgc_factory or (WgcCapture if platform.system()=='Windows' and capture_factory is mss_capture else None)
+        self.last_capture={}
 
     def _window(self):
         if not self.parent_ok():raise InputCancelled('execução cancelada pelo controlador')
@@ -92,17 +96,46 @@ class WindowDesktop:
 
     def capture(self):
         before=self._window()
+        self.last_capture={'attempts':[],'selected':None}
         geometry=(before['x'],before['y'],before['w'],before['h'])
-        if geometry!=self._geometry:
-            self._geometry=geometry
-            self._capture=self.capture_factory(SimpleNamespace(**{k:before[k] for k in ('x','y','w','h')}))
-        image=self._capture()
-        after=self._window()
-        if after!=before:raise WaitingForGame('A janela mudou durante a captura; aguardando uma nova imagem.')
-        if image.shape[:2]!=(before['h'],before['w']):raise ValueError('captura com dimensões diferentes da janela')
-        problem=capture_quality(image)
-        if problem:raise ValueError(problem)
-        return Frame(image,before,time.monotonic())
+        def validate(image):
+            if self._window()!=before:raise WaitingForGame('A janela mudou durante a captura; aguardando nova imagem.')
+            if image.shape[:2]!=(before['h'],before['w']):raise ValueError('captura com dimensões diferentes da área cliente')
+            sample=image[::max(1,image.shape[0]//90),::max(1,image.shape[1]//160),:3]
+            metrics={'black_fraction':round(float((sample.max(axis=2)<12).mean()),4),
+                     'mean_brightness':round(float(sample.mean()),2),'resolution':list(image.shape[1::-1])}
+            return capture_quality(image),metrics
+        started=time.monotonic()
+        try:
+            if geometry!=self._geometry or self._capture is None:
+                self._geometry=geometry
+                self._capture=self.capture_factory(SimpleNamespace(**{k:before[k] for k in ('x','y','w','h')}))
+            image=self._capture()
+            problem,metrics=validate(image)
+            self.last_capture['attempts'].append({'backend':'mss','ok':not problem,'error':problem,**metrics})
+            if not problem:
+                self.last_capture['selected']='mss'
+                return Frame(image,before,started)
+        except (WaitingForGame,InputCancelled):raise
+        except Exception as exc:
+            self.last_capture['attempts'].append({'backend':'mss','ok':False,'error':redact_text(exc)})
+        if self.wgc_factory is None:
+            raise ValueError(self.last_capture['attempts'][-1]['error'])
+        try:
+            def valid():
+                return self._window()==before
+            image,started=self.wgc_factory().grab(before,valid)
+            problem,metrics=validate(image)
+            self.last_capture['attempts'].append({'backend':'windows_graphics_capture','ok':not problem,'error':problem,**metrics})
+            if not problem:
+                self.last_capture['selected']='windows_graphics_capture'
+                return Frame(image,before,started)
+        except (WaitingForGame,InputCancelled,InputFocusLost):raise
+        except Exception as exc:
+            self.last_capture['attempts'].append({'backend':'windows_graphics_capture','ok':False,'error':redact_text(exc)})
+        raise ValueError('Captura indisponível pelos métodos do Windows: '+
+                         '; '.join(row['backend']+': '+str(row.get('error')) for row in self.last_capture['attempts'])+
+                         '. O relatório contém o diagnóstico de cada método; nenhuma ação foi enviada.')
 
     def _input(self,frame,x,y,cancel):
         desktop=self

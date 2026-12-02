@@ -114,3 +114,19 @@ Uma transacao interrompida impede outra sessao ate conferencia/reinicio. Parar
 nao apaga a reserva de custo. Baixar relatorio produz um ZIP local com motivos,
 decisoes, funcoes integradas e ate tres imagens; nada e enviado automaticamente.
 Testes simulados e captura em janela sintetica nao validam o bot em Tibia real.
+
+CAPTURA PRETA (0.3.13)
+A captura visual tenta MSS e, se vier preta/invalida, tenta a API nativa
+Windows.Graphics.Capture na mesma janela (HWND). A alternativa ja esta incluida
+no EXE. Nao instala drivers, nao injeta codigo e nao modifica o cliente/BattlEye.
+O Windows pode exibir sua borda de captura normal.
+
+Use "Diagnosticar captura (sem cliques)" no painel, troque para o Tibia durante
+a contagem e depois baixe o relatorio visual. Esse diagnostico funciona mesmo sem
+Ollama/modelo e sem perfil de caca; nao envia teclado ou mouse. O ZIP mostra qual
+metodo foi usado, fracao preta, brilho e resolucao. Se houver imagem valida, inclui
+um PNG. Nenhum metodo ignora a verificacao de foco, janela ou imagem preta.
+
+Nao ha garantia de captura no Tibia: se ambas as APIs retornarem preto/erro,
+o bot continua bloqueado e o motivo fica no relatorio. Captura de janela sintetica
+nos testes Windows nao valida o comportamento do seu cliente do jogo.

@@ -190,7 +190,7 @@ class PanelServer:
             h._send(202,self.visual.pull(body.get('model','qwen3-vl:2b-instruct')))
         elif path == '/api/visual/stop':
             h._send(200,self.visual.stop())
-        elif path in ('/api/visual/start','/api/visual/session'):
+        elif path in ('/api/visual/start','/api/visual/session','/api/visual/capture'):
             if app.mode != 'real':raise ValueError('abra Cliente real para testar a IA visual')
             if not app.lock.acquire(timeout=.25):raise RuntimeBusy('painel em reinicialização')
             try:
@@ -200,8 +200,10 @@ class PanelServer:
                     raise ValueError('confira a transação pendente antes de mudar para IA visual')
                 app.control('pause')
                 self.visual.stop()
-                app.runtime.call(app.ctrl.set_observe,False)
-                if path == '/api/visual/session':
+                if path != '/api/visual/capture':app.runtime.call(app.ctrl.set_observe,False)
+                if path == '/api/visual/capture':
+                    result=self.visual.start_capture(app.bundle.profile.safety.startup_delay_s)
+                elif path == '/api/visual/session':
                     result=self.visual.start_session(app.bundle,app.ctrl.arbiter.backend,app.ctrl,
                         body.get('goal','Executar a sessão configurada do Autobot.'),body.get('model','qwen3-vl:2b-instruct'),
                         legacy_read=lambda:app.runtime.call(app.ctrl.perception.read))
@@ -319,7 +321,7 @@ class PanelServer:
         app=self.app
         def parent_ok():
             return bool(app.runtime and not app.runtime.error and not app.runtime.watchdog.tripped
-                        and app.ctrl.arbiter.enabled and not app.ctrl._stop_requested
+                        and app.ctrl.arbiter.enabled and not app.ctrl._stop_requested and not self.visual.cancel.is_set()
                         and app.ctrl.state.value == 'PAUSADO' and app.ctrl.pause_kind != 'critico'
                         and not app.ctrl.progress_guard.confirmed)
         return WindowDesktop(app.bundle.profile.safety.client_window_title,parent_ok,

@@ -82,3 +82,26 @@ ambiente.
 O ZIP local contém até três imagens, observações, decisões, latências, bloqueios,
 funções e resumo do controlador. Eventos em memória são limitados a 2.000 e os
 logs em disco usam a rotação existente. Não há envio automático das imagens.
+
+
+## Captura alternativa e diagnóstico — 0.3.13
+
+Após uma captura MSS preta/inválida, `WindowDesktop` tenta a API nativa
+Windows.Graphics.Capture por HWND exato. O recorte cliente usa os limites DWM
+físicos; não há escala estimada. Geometria, foco e qualidade continuam obrigatórios.
+A borda de captura do Windows segue o padrão do sistema. O adaptador não modifica
+o jogo nem garante acesso a conteúdo protegido. Ambas as APIs podem falhar.
+
+`Diagnosticar captura (sem cliques)` captura uma imagem sem consultar modelo e sem
+usar o perfil de caça. O ZIP registra tentativas, método escolhido, brilho, fração
+preta e dimensões. Somente uma imagem válida do cliente é incluída; erros ficam no
+JSON. O número de versão dos relatórios de navegação agora acompanha o aplicativo.
+
+Dependência Windows fixada em `windows-capture==2.0.0` (MIT), com wheel ABI3 x64.
+A biblioteca e suas dependências são incluídas no EXE e verificadas no autoteste
+congelado. O smoke nativo força MSS preto numa janela sintética e exige WGC válido,
+recorte correto e confirmação da cor do alvo. Isso não valida o Tibia real.
+
+Referências: [biblioteca](https://github.com/NiiightmareXD/windows-capture/tree/main/windows-capture-python),
+[API Microsoft](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture),
+[limites DWM](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmgetwindowattribute).

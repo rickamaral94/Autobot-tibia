@@ -84,6 +84,7 @@ canvas{max-width:100%;border:1px solid var(--line);border-radius:6px;background:
       <p><label><input type="checkbox" id="vFull" checked> Usar IA visual ao clicar em Iniciar no cliente real</label></p>
       <label class="small">Objetivo do teste curto<textarea id="vGoal" maxlength="500" style="min-height:65px">Faça um pequeno deslocamento seguro no cenário. Evite criaturas, NPCs, menus e escadas.</textarea></label>
       <div class="row">
+        <button class="btn" id="vCapture">Diagnosticar captura (sem cliques)</button>
         <button class="btn" id="vCheck">Verificar IA local</button>
         <button class="btn" id="vPull">Baixar modelo local (padrão ~1,9 GB)</button>
         <button class="btn pri" id="vSession">Iniciar Autobot visual</button>
@@ -394,11 +395,12 @@ function renderVisual(v){
   if(v.id)visualId=v.id;
   $('#vStart').disabled=!!v.active;
   $('#vSession').disabled=!!v.active;
+  $('#vCapture').disabled=!!v.active;
   $('#vPull').disabled=!!v.active;
   $('#vDownload').classList.toggle('hide',!v.has_report);
   const setup=v.setup||{};
   const progress=setup.total?` · camada: ${Math.min(100,100*(setup.completed||0)/setup.total).toFixed(0)}%`:'';
-  const count=v.mode==='autobot_full_controller'?`ações ${v.clicks||0}`:`cliques ${v.clicks||0}/${v.max_clicks||3}`;
+  const count=v.mode==='capture_diagnostic'?'somente leitura':v.mode==='autobot_full_controller'?`ações ${v.clicks||0}`:`cliques ${v.clicks||0}/${v.max_clicks||3}`;
   if(v.note)$('#vStatus').textContent=`${v.state}: ${v.state==='countdown'?`Início em ${v.remaining_s}s. Use Alt+Tab para o Tibia.`:v.note} · ${count}`+progress;
   const caps=$('#vCapabilities');caps.replaceChildren();
   for(const row of v.capabilities||[]){const line=document.createElement('p');
@@ -406,6 +408,7 @@ function renderVisual(v){
     caps.appendChild(line);}
 
 }
+$('#vCapture').onclick=async()=>{try{renderVisual(await api('/api/visual/capture',{}));}catch(e){msg($('#vStatus'),e.message);}};
 $('#vCheck').onclick=async()=>{try{
   $('#vStatus').textContent='Verificando o Ollama local…';
   const r=await api('/api/visual/check',{model:$('#vModel').value});
