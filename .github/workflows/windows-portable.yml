@@ -3,7 +3,6 @@ on:
   push:
     paths:
       - 'autobot/**'
-      - 'profiles/**'
       - 'scripts/*windows*.py'
       - 'pyproject.toml'
       - 'docs/WINDOWS.txt'
@@ -36,12 +35,12 @@ jobs:
       - name: Build self-contained Windows executable
         run: python scripts/build_windows.py
       - name: Verify frozen runtime, data persistence and GUI
-        run: python scripts/smoke_windows.py dist/Autobot.exe --data-dir "${{ runner.temp }}\Autobot teste ação"
+        run: python scripts/smoke_windows.py dist/AutobotAlbion.exe --data-dir "${{ runner.temp }}\Autobot teste ação"
       - uses: actions/upload-artifact@v4
         with:
-          name: Autobot-Windows-x64
+          name: AutobotAlbion-Windows-x64
           path: |
-            dist/Autobot.exe
+            dist/AutobotAlbion.exe
             dist/LEIA-ME.txt
             dist/SHA256SUMS.txt
             dist/build-info.json
@@ -60,7 +59,7 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          name: Autobot-Windows-x64
+          name: AutobotAlbion-Windows-x64
           path: windows-package
       - name: Publish Windows prerelease
         env:
@@ -71,4 +70,4 @@ jobs:
             echo "Esta versão já foi publicada; os arquivos existentes serão preservados."
             exit 0
           fi
-          gh release create "windows-v${version}" --target "$GITHUB_SHA" --prerelease --title "Autobot ${version} — Windows x64 (teste)" --notes-file docs/WINDOWS.txt windows-package/Autobot.exe windows-package/LEIA-ME.txt windows-package/SHA256SUMS.txt windows-package/build-info.json
+          gh release create "windows-v${version}" --target "$GITHUB_SHA" --prerelease --title "Autobot Albion ${version} — Windows x64 (experimental)" --notes-file docs/WINDOWS.txt windows-package/AutobotAlbion.exe windows-package/LEIA-ME.txt windows-package/SHA256SUMS.txt windows-package/build-info.json

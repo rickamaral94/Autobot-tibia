@@ -1,6 +1,0 @@
-# Rota modelo: grave a rota real no painel (aba Rotas > Gravador) e revise os
-# waypoints de mudança de andar antes de usar.
-name: modelo
-loop: false
-waypoints:
-  - {type: wait, seconds: 1}

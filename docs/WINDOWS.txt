@@ -1,200 +1,39 @@
-AUTOBOT PARA WINDOWS (PRE-RELEASE)
+AUTOBOT ALBION 1.0.0 — WINDOWS X64 (EXPERIMENTAL)
 
-COMO ABRIR
-1. Baixe Autobot.exe da pre-release oficial do repositorio.
-2. De dois cliques em Autobot.exe. Nao precisa instalar Python ou usar o CMD.
-3. Escolha Simulador para conhecer o painel, ou Cliente real para configurar o seu cliente.
-4. Clique em Abrir painel. O painel abre no navegador padrao.
-O perfil personalizado e a fonte de estado JSON sao opcionais. A ultima selecao fica
-salva; abrir o aplicativo novamente nao inicia a execucao no jogo automaticamente.
+1. Feche o executável anterior e abra AutobotAlbion.exe.
+2. Selecione Albion Online — cliente real e clique Abrir painel.
+3. O padrão é Américas. Confira a atividade, o limite de sessão e os botões de movimento/ataque.
+4. O Ollama e o modelo de visão já instalados são reaproveitados. Use Verificar modelo.
+5. Entre no personagem. Use Diagnosticar captura para conferir a imagem antes de executar a sessão.
+6. Iniciar sessão dá oito segundos para Alt+Tab e executa continuamente até um limite, parada ou bloqueio explícito.
+7. Use Parar, F12 ou EMERGÊNCIA para cancelar novas entradas. Respostas atrasadas não autorizam cliques após a parada.
 
-O modo real comeca em observacao, sem enviar acoes ao jogo. Calibre a tela e configure
-o perfil no painel antes de executar. O pacote nao inclui o cliente do jogo nem faz login.
+Dados: %LOCALAPPDATA%\AutobotAlbion
+O botão Pasta de dados abre a configuração, logs, última imagem e relatórios.
+Atualizar o executável preserva a configuração desta pasta. Não é necessário instalar Python nem usar CMD.
+Não há login automático. É necessário manter a janela do Albion em primeiro plano.
 
-PARA ENCERRAR
-Use Encerrar painel ou feche a janela Autobot. Fechar apenas o navegador nao encerra
-o aplicativo. No painel, o botao EMERGENCIA desativa imediatamente novas entradas.
+EXECUÇÃO
+A sessão propõe e valida navegação, coleta, alvo PvE não jogador, habilidades prontas, loot, retorno e operações de inventário identificadas.
+Vida, carga, tier, canalização e regra de zona precisam de evidência; campos desconhecidos não viram zero.
+A região de trabalho e a cidade base podem ser propostas a partir da região reconhecida e das ligações estáticas permitidas.
+A calibração rápida da vida usa uma região indicada pela IA e duas leituras de pixels coerentes.
+O atalho de cura rápida configurado só é armado depois de identificado como cura pronta.
+Operações de depósito/equipamento são registradas antes do arraste e só encerram com leitura de retorno. Se houver dúvida, confira o inventário no jogo antes de encerrar o registro no painel.
 
-SEUS DADOS
-Perfis, calibracao e logs ficam em:
-%LOCALAPPDATA%\AutobotTibia
+CONHECIMENTO E PLANEJAMENTO
+12.255 itens, 9.980 registros com receitas, 5.479 criaturas, 9.080 habilidades de referência, 1.333 regiões e 2.605 saídas.
+Snapshot do cliente de 26/11/2026, com fonte e revisão no manifesto.
+O atlas é uma referência; conexões dinâmicas não são tratadas como permanentes.
+Preços usam o servidor selecionado e têm data; consulta e planejamento não executam ordens.
+Pesca, fabricação, refino, portais dinâmicos, facções, arena e guildas têm referência/planejamento, com executor específico ainda não habilitado.
 
-O botao Pasta de dados abre esse diretorio. Atualizar ou mover Autobot.exe preserva
-esses arquivos. Os exemplos existentes nao sao sobrescritos automaticamente.
-Se ja utiliza o projeto em Python, pode escolher o perfil atual no campo Perfil
-personalizado. Para reutilizar a calibracao, copie o YAML e seus templates para a
-subpasta calibration da pasta de dados, com o aplicativo fechado.
+LIMITES DESTA VERSÃO
+Clique funcionando não comprova caça autônoma. A migração precisa de validação em sessão real.
+Não há garantia de sobrevivência, lucro ou interpretação correta pela IA. A velocidade depende do PC/modelo.
+A sessão interrompe após decisões inválidas, repetição sem progresso, vida crítica, geometria alterada ou operação sem retorno confirmado.
 
-FORMATO
-Executavel portatil Windows x64, com Python e dependencias incluidos. Nao e um
-instalador com assistente; voce pode criar um atalho para o executavel.
-Esta pre-release nao possui assinatura Authenticode. Nao e necessario desativar
-o antivirus ou outras protecoes do Windows para utilizar o projeto.
-
-VALIDACAO
-O workflow verifica os perfis, recursos do painel, bibliotecas de visao/entrada,
-abertura da API em simulacao e a janela do aplicativo no Windows.
-Isso nao comprova funcionamento autonomo ou ausencia de mortes no jogo real.
-
-Repositorio: https://github.com/rickamaral94/Autobot-tibia
-
-A aba Conhecimento inclui catálogo e mapas offline. Preços de market são locais
-e datados; dados de referência não habilitam ações automaticamente.
-Fontes e licenças ficam incluídas em autobot/knowledge/data no pacote.
-
-CALIBRACAO AUTOMATICA (0.3.9)
-Abra o painel no modo Cliente real e deixe o Tibia em primeiro plano. O preset
-oficial reconhece barras retangulares de vida/mana, cores e moldura, sem arrastar
-regioes. O reconhecimento acontece mesmo com a execucao pausada/em observacao.
-O titulo da janela precisa corresponder ao perfil. Tentativas ocorrem a cada 2 s.
-
-Em Calibracao, Capturar em 5 segundos ou Carregar imagem tambem executam o
-reconhecimento e mostram o rascunho. Salvar calibracao permite reutilizar a moldura.
-Uma imagem importada nunca substitui a captura ao vivo. Captura preta continua
-sendo um bloqueio informado no painel.
-
-O OCR tenta ler atual/maximo; valores ambiguos ficam desconhecidos. No modo real,
-um maximo detectado exige duas leituras iguais antes de ser utilizado. Maximos
-ja configurados no perfil continuam disponiveis. Layouts nao reconhecidos ainda
-podem usar os controles manuais; auto_detect: false desativa o reconhecimento.
-Isso configura a leitura basica: cura, ataques, rotas, inventario e demais acoes
-continuam dependendo de regras e leituras proprias. O modo observacao permanece.
-
-INICIAR COM TEMPO PARA ALT+TAB (0.3.10)
-Clique em Iniciar jogo (8s) e use Alt+Tab para deixar o Tibia em primeiro plano.
-A contagem roda no servidor e continua com o navegador em segundo plano. Depois
-do prazo, o bot espera foco, calibracao e leituras estaveis e habilita a execucao
-sem outro clique. Pausar, Parar, EMERGENCIA e selecionar observacao cancelam a
-preparacao. Nunca ha um timer separado capaz de iniciar uma sessao cancelada.
-
-Regras que usam somente porcentagem podem funcionar sem OCR dos maximos de HP e
-mana. Custos/reservas absolutos continuam exigindo leitura absoluta. O perfil de
-fabrica permanece em manutencao e sem atalhos de acoes: se faltar uma rotina ou
-rota, o painel informa a pendencia em vez de dizer que esta jogando. Barras
-reconhecidas nao fornecem automaticamente hotkeys, rotas, inventario e comercio.
-
-IA VISUAL LOCAL — PRIMEIRO TESTE (0.3.11)
-1. Instale e abra Ollama: https://ollama.com/download/windows
-2. Abra Autobot > Cliente real. Em IA visual local, use Verificar IA local.
-3. Use Baixar modelo local uma vez. O padrao qwen3-vl:2b-instruct ocupa cerca de
-   1,9 GB no download; memoria e velocidade dependem do hardware.
-4. Com o personagem conectado, clique Testar IA visual (8s) e use Alt+Tab.
-5. Aguarde: o modelo observa a janela e escolhe um pequeno deslocamento. Cada
-   clique e seguido de comparacao visual. O limite e de tres cliques por teste.
-6. Volte ao painel, use Baixar relatorio visual e envie o ZIP ao assistente.
-
-O modo visual e separado do controlador por perfil. Ele pausa o controlador
-anterior e dispensa rotas/calibracao manual para este teste de clique. O objetivo
-atual e validar navegacao curta, sem combate, comercio, chat ou uso de itens.
-Pausar, Parar, observacao e EMERGENCIA cancelam inferencias pendentes. Nao ha
-retomada de cliques atrasados depois do cancelamento.
-
-Ollama processa as imagens em 127.0.0.1:11434; modelos cloud sao recusados. O
-relatorio fica local e contem ate tres capturas da janela do jogo. Voce decide
-se envia o arquivo. Isso nao da acesso remoto ao seu computador ao assistente.
-Este e um prototipo de agente visual; a confirmacao do modelo pode errar e
-precisa ser revisada nas imagens. Ainda nao e uma rotina de caca autonoma.
-
-SESSAO AUTOBOT COM VISAO LOCAL (0.3.12)
-Instale/abra o Ollama e baixe o modelo local pelo painel uma vez. No cliente real,
-a opcao "Usar IA visual ao clicar em Iniciar" vem marcada. Iniciar conta o prazo
-do perfil (padrao 8 s), aguarda o Tibia e passa as leituras ao controlador original.
-O botao "Testar deslocamento" continua sendo um teste separado de ate 3 cliques.
-
-A sessao usa as regras existentes de cura, combate, loot, rotas, suprimentos,
-compras, venda, deposito, equipamentos, treino, planejamento e memoria. Funcao
-integrada nao significa configurada: o painel mostra pendencias por funcao.
-O perfil de fabrica nao contem hotkeys de cura, alvos ou trajetos de caca.
-Coordenadas mundiais ocultas e inventarios fechados nao podem ser lidos por IA.
-Comercio/arrastes/equipamentos conservam a calibracao e os readbacks originais.
-A IA nao cria precos, orcamentos, hotkeys ou comandos novos.
-
-F12/EMERGENCIA cancela inclusive respostas que ainda nao chegaram do modelo.
-Uma transacao interrompida impede outra sessao ate conferencia/reinicio. Parar
-nao apaga a reserva de custo. Baixar relatorio produz um ZIP local com motivos,
-decisoes, funcoes integradas e ate tres imagens; nada e enviado automaticamente.
-Testes simulados e captura em janela sintetica nao validam o bot em Tibia real.
-
-CAPTURA PRETA (0.3.13)
-A captura visual tenta MSS e, se vier preta/invalida, tenta a API nativa
-Windows.Graphics.Capture na mesma janela (HWND). A alternativa ja esta incluida
-no EXE. Nao instala drivers, nao injeta codigo e nao modifica o cliente/BattlEye.
-O Windows pode exibir sua borda de captura normal.
-
-Use "Diagnosticar captura (sem cliques)" no painel, troque para o Tibia durante
-a contagem e depois baixe o relatorio visual. Esse diagnostico funciona mesmo sem
-Ollama/modelo e sem perfil de caca; nao envia teclado ou mouse. O ZIP mostra qual
-metodo foi usado, fracao preta, brilho e resolucao. Se houver imagem valida, inclui
-um PNG. Nenhum metodo ignora a verificacao de foco, janela ou imagem preta.
-
-Nao ha garantia de captura no Tibia: se ambas as APIs retornarem preto/erro,
-o bot continua bloqueado e o motivo fica no relatorio. Captura de janela sintetica
-nos testes Windows nao valida o comportamento do seu cliente do jogo.
-
-CAPTURA NATIVA POR INSERT (0.3.14)
-Para clientes que devolvem preto nas APIs do Windows, o painel oferece outra fonte:
-"Prints nativos do Tibia - Insert". A pasta e sugerida pelo LOCALAPPDATA do usuario;
-confira a pasta screenshots do seu Tibia e clique em Aplicar fonte. A escolha fica
-salva localmente e vale para diagnostico, teste de deslocamento e sessao visual.
-
-Insert deve estar vinculado a Take Screenshot no jogo. Deixe o personagem conectado
-e feche menus antes de testar. No Tibia, desmarque Only Capture Game Window para
-incluir a interface completa. Desative Keep Backlog e capturas automaticas para
-evitar multiplos arquivos.
-A contagem de Alt+Tab continua valendo antes da primeira tecla.
-
-Nessa fonte, Diagnosticar captura pressiona Insert (sem cliques de jogo). Cada leitura
-solicita um print novo e aguarda um PNG novo/atualizado terminar de gravar. Imagens
-anteriores, pretas e incompletas nao sao aceitas para atuar. Dimensoes divergentes
-precisam conferir com a escala independente do Windows, conforme a secao 0.3.15. O relatorio distingue solicitacoes de captura e comandos do jogo.
-Nao ha leitura de memoria nem alteracao do cliente ou das protecoes do sistema.
-
-Na 0.3.14, todos os arquivos eram preservados, com intervalo minimo de 1 s e
-limite cumulativo de 512 MB. A politica atual de limpeza e frequencia esta descrita
-na secao 0.3.15 abaixo. Perder foco/cancelar interrompe novas entradas.
-
-O teste Windows usa uma janela sintetica que recebe Insert de verdade e grava dois
-PNGs para confirmar o fluxo; isso nao valida o Tibia real ou uma rotina de caca.
-O perfil de fabrica continua sem regras e trajetos de caca configurados.
-
-CAPTURA NATIVA E LIMPEZA (0.3.15)
-O caso de PNG 1536x793 e janela 1920x991 pode ser escala de 125% do Windows.
-A captura agora consulta a escala do monitor; quando as dimensoes conferem,
-aceita o PNG original e converte os cliques para as coordenadas fisicas da janela.
-Sem confirmacao do Windows, dimensoes divergentes continuam bloqueadas.
-
-Em IA visual local, escolha Print do proprio Tibia, confira a pasta e aplique.
-A opcao Manter apenas o ultimo print novo gerado pelo robo vem marcada.
-Depois de receber o PNG novo completo, apaga o anterior registrado pelo robo.
-Arquivos que ja estavam na pasta e prints editados sao preservados. O registro
-continua entre sessoes. Se nao conseguir apagar, pausa novas capturas.
-Captura sob demanda, ate 5 solicitacoes por segundo, reduzida se a gravacao demorar.
-Nao gera milhares de PNGs por segundo nem garante inferencia nessa frequencia.
-Com limpeza ligada, o limite cumulativo de 512 MB nao se aplica; a reserva minima
-de 512 MB livres continua. Desmarcar a limpeza conserva o limite cumulativo.
-Use Diagnosticar captura (8s), Alt+Tab e confira o relatorio antes de testar
-o deslocamento. O modelo Ollama ja instalado nao precisa ser baixado de novo.
-Isso corrige captura/geometria; ainda requer validacao no seu cliente real.
-
-ALBION ONLINE — TESTE DE NAVEGACAO (0.3.16)
-1. Feche a versao antiga, abra esta e escolha Cliente real > Abrir painel.
-2. Na secao visual, selecione Albion Online e o botao que voce usa para andar
-   (padrao direito; confira nas configuracoes do seu jogo). Clique Aplicar fonte.
-3. Entre no personagem, feche menus, use Diagnosticar captura e Alt+Tab em ate 8 s.
-4. Confira a imagem no relatorio. Use Iniciar ou Testar deslocamento e Alt+Tab.
-
-Ollama e modelo ja instalados sao reaproveitados. Albion usa captura Windows
-MSS/WGC, sem Insert nem acesso a pasta de prints do Tibia. A janela aceita e
-Albion Online ou Albion Online Client, em primeiro plano. O teste escolhe somente
-chao livre, envia ate tres cliques e verifica o movimento. O botao Iniciar aciona
-esse teste no Albion. Cura, combate, coleta, comercio e rotas ainda nao foram
-adaptados; as configuracoes e o conhecimento de Tibia continuam separados.
-Nao ha garantia de que a captura/entrada funcione no seu cliente real.
-
-O relatorio 0.3.15 confirmou captura nativa e limpeza no Tibia; o bloqueio seguinte
-foi uma resposta invalida da IA (click com target=none). A 0.3.16 explicita o
-contrato, recusa essa resposta e faz uma unica nova tentativa com captura atual.
-Duas respostas invalidas terminam com motivo legivel e sem cliques delas.
-Nao completa coordenadas ou destinos por adivinhacao. O relatorio registra as
-rejeicoes e, se a resposta identifica cena de jogo com confianca, inclui imagem.
-O teste Windows exercita clique direito em janela sintetica, nao Albion real.
+IMAGENS E LOGS
+A captura não cria prints na pasta do jogo. O arquivo latest.png próprio do aplicativo é substituído.
+Relatórios têm até três imagens; são mantidos os dez relatórios mais recentes criados pelo aplicativo.
+Baixar relatório e Exportar página JSON geram arquivos locais. Não há envio automático para terceiros.

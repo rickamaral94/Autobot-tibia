@@ -1,108 +1,17 @@
-# Arquitetura
+# Arquitetura Albion
 
-```
- percepção ──► validador ──► controlador (FSM) ──► módulos propõem comandos ──► ÁRBITRO ──► backend
- (tela/JSON/sim)  (confiança,      │   estados explícitos     (cura, combate, loot,       (único que     (sim ou
-                  consistência)    │   + salvaguardas globais  navegação, comércio...)    envia ações)   teclado/mouse)
-                                   └───────────── registro: observação → decisão → comando → resultado
-```
+O `Agent` é o único dono das entradas. `FrameSource` captura a área cliente em um produtor próprio, limitado a até cinco ciclos por segundo. O monitor de vida acompanha esses quadros durante a chamada bloqueante ao modelo. Capturas não usam teclado nem uma pasta do jogo.
 
-## Percepção
+O Ollama fica fixado em `127.0.0.1:11434`, com modelo de visão local, esquema JSON e recusa de modelos cloud/redirecionamentos. Cada proposta contém uma ação, fatos visíveis e a região do destino. O texto da tela é dado, não instrução. A política verifica cena, vida, zona, alvo, perfil, cooldown conhecido e mudanças de pixels/janela antes da entrada física. Campos ambíguos permanecem desconhecidos.
 
-Cada campo do `Snapshot` é um `Obs(value, confidence, ts, source, note)`. `value=None`
-significa **desconhecido**, o que é diferente de `0`. O `PerceptionValidator` agrupa os campos
-(`vitals`, `position`, `creatures`, `inventory`, `ui`, `connection`) e marca um grupo como inválido
-nos seguintes casos:
+O quadro é revalidado após a inferência; respostas com mais de 45 segundos são descartadas. Isso pode bloquear modelos lentos. Não se estende automaticamente a validade de uma decisão para fazê-la agir. Uma resposta inválida tem uma única nova tentativa; cinco leituras sem ação válida e repetições sem progresso encerram a sessão com motivo.
 
-- o campo é desconhecido, tem confiança abaixo de `safety.min_confidence` ou passou de
-  `safety.max_observation_age_s`;
-- o valor é impossível (vida acima da máxima, salto de posição implausível);
-- a interface não foi reconhecida ou o mesmo timestamp foi repetido. Na captura de tela,
-  uma região animada opcional permite verificar atividade independentemente do timestamp;
-  uma cena estática, sozinha, não prova congelamento.
+A estratégia tem fases de trabalho, retorno, depósito e recuperação. Quando a região é reconhecida, uma cidade conectada e uma área de trabalho podem ser selecionadas pela malha permitida. Essa escolha é uma política do agente, não uma garantia de rendimento ou segurança. A referência de uma saída não equivale a um pixel clicável: o alvo ainda precisa ser visto na imagem atual.
 
-Ações que dependem de um grupo inválido são suspensas e o motivo é registrado. Se a leitura de
-vida/mana, posição ou interface ficar inconsistente, o controlador entra em `PAUSADO` (tipo
-`percepcao`). Ele só retoma após `perception_recover_frames` leituras consecutivas válidas, e
-apenas se `auto_resume_after_perception` estiver ligado. A retomada passa sempre por `PREPARAR`.
+`MutationJournal` grava uma operação antes de arrastar um item. Reiniciar o aplicativo não apaga uma pendência. Depósito exige item/contagens e leitura coerente nas duas regiões; equipamento exige confirmação visual do item. Uma pendência sem evidência impede outra operação até conferência explícita.
 
-## Controlador (máquina de estados)
+Parar cancela o token de execução, inclusive durante a inferência. Um worker anterior ainda vivo impede início concorrente. Mouse e teclas mantêm liberação em `finally`; foco, área cliente e janela que cobre o ponto são verificados antes de entradas. O monitor também recebe o cancelamento ao terminar a sessão.
 
-Estados: `PREPARAR, IR_PARA_CACA, CACAR, COLETAR, TREINAR, REABASTECER, VENDER, DEPOSITAR,
-RECUPERAR, DESCANSAR, EMERGENCIA, PAUSADO, ENCERRADO`.
+A SQLite mantém até 100 mil eventos, com consulta paginada e parâmetros SQL. A API escuta somente loopback, exige token para dados/comandos e limita tamanho do corpo. O painel exibe textos com `textContent` e não executa conteúdo de logs ou da IA. Imagens/relatórios não são enviados automaticamente.
 
-A cada tick:
-1. Lê e valida a percepção.
-2. Aplica as salvaguardas globais, nesta ordem:
-   - morte → `ENCERRADO`, com execução desativada;
-   - desconexão → `PAUSADO` crítico, sem reconexão automática;
-   - leitura inconsistente → `PAUSADO` por percepção;
-   - entrada em emergência por vida ≤ emergência, inimigos acima do limite ou criatura marcada
-     como "evitar", com histerese.
-3. Roda o reflexo de cura/mana e a comida.
-4. Executa o handler do estado.
-5. Checa o tempo máximo do estado (`safety.max_state_seconds`). Ao estourar, vai para `PAUSADO`
-   crítico e descarta as propostas já geradas no tick.
-6. O árbitro executa.
-
-Tarefas longas (rotas, loot, compra, venda, depósito, logout) são procedimentos baseados em
-geradores. Quando uma ação de prioridade maior é executada, o comando da tarefa é **preterido**,
-e a tarefa continua no tick seguinte sem perder o progresso. É assim que a cura interrompe o loot.
-
-Transições principais:
-
-| De | Condição | Para |
-|---|---|---|
-| PREPARAR | itens vendáveis / depositáveis / suprimento < desejado | VENDER / DEPOSITAR / REABASTECER |
-| PREPARAR | vida/mana < mínimo em local seguro | RECUPERAR |
-| PREPARAR | suprimentos ≥ mínimo para sair | IR_PARA_CACA (ou TREINAR, se o perfil de treino estiver ativo) |
-| PREPARAR | suprimentos insuficientes e sem compra possível | PAUSADO (crítico) |
-| CACAR | sem alvos e há corpos na fila | COLETAR |
-| COLETAR | atacado | CACAR (a fila de loot é preservada) |
-| CACAR | suprimento < `return_below`, capacidade < `return_below`, sessão encerrada, sem abates no período | tarefa de cidade / DESCANSAR |
-| qualquer | emergência | EMERGENCIA → foge pela rota conhecida (inimigos demais ou criatura a evitar) ou luta defensivamente enquanto cura (vida baixa) |
-| EMERGENCIA | vida ≥ emergência + margem e inimigos ≤ `max_enemies_exit` | estado anterior (ou RECUPERAR após a fuga) |
-| DESCANSAR | local de descanso, sem trava de combate, logout confirmado | ENCERRADO |
-
-## Árbitro de comandos
-
-É o único caminho até o backend. Prioridades: `EMERGENCY(0) > HEAL(1) > COMBAT(2) > LOOT(3) >
-NAVIGATION(4) > TRADE(5)`. Regras aplicadas:
-
-- **Cooldowns**: há um grupo de cooldown por ação, configurado no servidor, com margem de
-  latência (`cooldown_margin_s`). Há também o intervalo mínimo entre ações e o limite de ações
-  por tick.
-- **Confirmação**: um comando com `verify` fica pendente. Comandos com a mesma chave não são
-  reenviados até haver confirmação ou expirar o prazo, o que evita, por exemplo, duas poções
-  para a mesma queda de vida.
-- **Limite de repetição**: após `max_failures` falhas consecutivas (incluindo exceções de
-  envio), a chave fica bloqueada por `block_seconds` e um alerta é emitido.
-- **Foco**: a janela ativa é consultada sem cache antes de cada entrada física. Digitação
-  interrompida não continua em outro aplicativo; modificadores são liberados no encerramento.
-- **Modo observação**: registra "Executaria: ..." e não envia nada.
-- **Desativação**: emergência, morte ou watchdog desligam a execução até o usuário reiniciar.
-  Um evento de cancelamento interrompe sequências de entrada; um lock sincroniza a conclusão
-  do envio em andamento com `disable()`. Não há novo envio após seu retorno. Comandos já
-  entregues ao SO não podem ser revertidos. Mudanças na FSM são serializadas com o tick.
-
-## Watchdog e não-progresso
-
-- `runtime.Watchdog`: se o laço de controle não der sinal de vida por `watchdog_timeout_s`, a
-  execução é desativada. Uma exceção no laço também desativa a execução.
-- Navegação: sem aproximação do waypoint por `stuck_s`, faz até 3 passos de recuperação. Depois,
-  retoma pela rota a partir do waypoint conhecido mais próximo, no máximo 2 vezes, e então falha
-  com motivo. Desvio excessivo do trecho também causa falha. O robô nunca improvisa rota
-  desconhecida.
-- Loot: há limite de tentativas por item e de tempo por corpo, e um corpo que não abre é
-  abandonado.
-- Comércio: compra, venda e depósito são conferidos pela diferença de inventário e dinheiro.
-  Divergência gera `PAUSADO` crítico ("transação incompleta").
-- Caça: se não houver abates no período configurado, o robô retorna e emite alerta.
-
-## Recuperação após falhas críticas
-
-| Falha | Retomada |
-|---|---|
-| Leitura inconsistente | Automática somente com N leituras válidas seguidas e a opção ligada |
-| Desconexão, rota falha, transação incompleta, sem regeneração, timeout de estado | Manual (botão Retomar), após o usuário verificar |
-| Morte, emergência manual, watchdog | Exige Reiniciar (a execução fica desativada) |
+O catálogo é comprimido e tem proveniência. Itens, receitas, criaturas e regiões são fatos de snapshot. As consultas de mercado agrupam itens, usam gzip/cache e recuam após HTTP 429. Preços ausentes não viram zero. Não há confirmação automática de compras/vendas, execução do minijogo de pesca, automação PvP ou travessia de portais dinâmicos.

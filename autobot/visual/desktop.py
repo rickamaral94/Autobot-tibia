@@ -1,27 +1,13 @@
-"""Captura e cliques limitados à área cliente da janela em foco no Windows."""
 from __future__ import annotations
-
 from dataclasses import dataclass
 from functools import lru_cache
 import platform
 import re
-from types import SimpleNamespace
+import threading
 import time
-
 import numpy as np
-
-from ..core.commands import InputCancelled, InputFocusLost
-from ..io.desktop import DesktopInput
-from ..perception.screen import capture_quality, mss_capture
-from ..core.eventlog import redact_text
+from ..errors import InputCancelled, InputFocusLost, WaitingForGame
 from .wgc import WgcCapture
-from .native_screenshots import NativeScreenshots,CaptureSignal
-from .capture_geometry import native_mapping
-
-
-class WaitingForGame(ValueError):
-    pass
-
 
 @lru_cache(maxsize=1)
 def _user32():
@@ -95,128 +81,93 @@ class Frame:
     image: np.ndarray
     window: dict
     captured_at: float
-
     def client_point(self,x,y):
-        if isinstance(x,bool) or isinstance(y,bool) or not 0<=x<=1000 or not 0<=y<=1000:
-            raise ValueError('coordenadas normalizadas fora de [0,1000]')
-        return (min(self.window['w']-1,int(x*self.window['w']/1000)),
-                min(self.window['h']-1,int(y*self.window['h']/1000)))
+        if isinstance(x,bool) or isinstance(y,bool) or not 0<=x<=1000 or not 0<=y<=1000:raise ValueError('ponto fora da imagem')
+        return min(self.window['w']-1,int(x*self.window['w']/1000)),min(self.window['h']-1,int(y*self.window['h']/1000))
+
+
+def quality(image):
+    if image.dtype!=np.uint8 or image.ndim!=3 or image.shape[2]!=3:raise ValueError('formato de imagem inválido')
+    sample=image[::max(1,image.shape[0]//90),::max(1,image.shape[1]//160)]
+    if float((sample.max(axis=2)<12).mean())>.995:raise ValueError('captura preta')
 
 
 class WindowDesktop:
-    def __init__(self,title_regex,parent_ok=lambda:True,info_fn=window_info,capture_factory=mss_capture,input_factory=None,require_character_title=False,point_checker=point_belongs_to_window,wgc_factory=None,native_folder=None,native_state_path=None,cleanup_previous=True,navigation_button='left'):
-        if navigation_button not in ('left','right'):raise ValueError('botão de movimento inválido')
-        self.navigation_button=navigation_button
-        self.rx=re.compile(title_regex) if title_regex else None
-        self.parent_ok=parent_ok
-        self.require_character_title=require_character_title
-        self.point_checker=point_checker
-        self.info_fn=info_fn;self.capture_factory=capture_factory;self.input_factory=input_factory
-        self._capture=None;self._geometry=None
-        self.wgc_factory=wgc_factory or (WgcCapture if platform.system()=='Windows' and capture_factory is mss_capture else None)
-        self.last_capture={}
-        self.native_source=NativeScreenshots(native_folder,self._take_screenshot,state_path=native_state_path,cleanup_previous=cleanup_previous) if native_folder else None
-
+    PATTERN=r'(?i)^Albion Online(?: Client)?$'
+    def __init__(self,info_fn=window_info,capture_fn=None,input_factory=None,point_checker=point_belongs_to_window,wgc_factory=None):
+        self.info_fn=info_fn;self.capture_fn=capture_fn;self.input_factory=input_factory
+        self.point_checker=point_checker;self.wgc_factory=wgc_factory or WgcCapture
+        self.last_capture={};self._kb=None;self._mouse=None
     def _window(self):
-        if not self.parent_ok():raise InputCancelled('execução cancelada pelo controlador')
         w=self.info_fn()
-        if not self.rx or not self.rx.search(w['title']):
-            raise WaitingForGame('Aguardando a janela do jogo selecionado em primeiro plano.')
-        if self.require_character_title and not re.match(r'(?i)^Tibia\s*-\s*\S',w['title']):
-            raise WaitingForGame('Entre no personagem antes do teste visual; telas de login não são coletadas.')
-        # A coleta não recebe o navegador nem um desktop inteiro como imagem.
-        if w['w']<320 or w['h']<240:raise WaitingForGame('A janela do jogo está pequena ou minimizada.')
+        if not re.fullmatch(self.PATTERN,w['title']):raise WaitingForGame('Aguardando Albion Online em primeiro plano.')
+        if w['w']<320 or w['h']<240:raise WaitingForGame('A janela do Albion está pequena ou minimizada.')
         return w
-
     def capture(self):
-        before=self._window()
-        self.last_capture={'attempts':[],'selected':None}
-        geometry=(before['x'],before['y'],before['w'],before['h'])
-        def validate(image,native=False):
-            if self._window()!=before:raise WaitingForGame('A janela mudou durante a captura; aguardando nova imagem.')
-            if native:
-                self.last_capture['coordinate_mapping']=native_mapping(image.shape[1::-1],before)
-            elif image.shape[:2]!=(before['h'],before['w']):raise ValueError('captura com dimensões diferentes da área cliente')
-            sample=image[::max(1,image.shape[0]//90),::max(1,image.shape[1]//160),:3]
-            metrics={'black_fraction':round(float((sample.max(axis=2)<12).mean()),4),
-                     'mean_brightness':round(float(sample.mean()),2),'resolution':list(image.shape[1::-1])}
-            return capture_quality(image),metrics
-        if self.native_source is not None:
+        before=self._window();started=time.monotonic();attempts=[];self.last_capture={'attempts':attempts}
+        for name in ('mss','windows_graphics_capture'):
             try:
-                image,started=self.native_source.grab(before,lambda:self._window()==before)
-                problem,metrics=validate(image,native=True)
-                self.last_capture['attempts'].append({'backend':'tibia_screenshots','ok':not problem,'error':problem,**metrics})
-                if problem:raise ValueError(problem)
-                self.last_capture['selected']='tibia_screenshots'
+                if name=='mss':
+                    if self.capture_fn:image=self.capture_fn(before)
+                    else:
+                        import mss
+                        with mss.mss() as s:image=np.asarray(s.grab({'left':before['x'],'top':before['y'],'width':before['w'],'height':before['h']}))[:,:,[2,1,0]].copy()
+                else:
+                    image,started=self.wgc_factory().grab(before,lambda:self._window()==before)
+                if self._window()!=before:raise InputFocusLost('Janela alterada durante captura.')
+                if image.shape[:2]!=(before['h'],before['w']):raise ValueError('dimensões diferentes da área cliente física')
+                quality(image);attempts.append({'backend':name,'ok':True});self.last_capture['selected']=name
                 return Frame(image,before,started)
-            except (WaitingForGame,InputCancelled,InputFocusLost):raise
-            except Exception as exc:
-                if not self.last_capture['attempts']:
-                    self.last_capture['attempts'].append({'backend':'tibia_screenshots','ok':False,'error':redact_text(exc)})
-                raise
-            finally:self.last_capture.update(self.native_source.status())
-        started=time.monotonic()
+            except (WaitingForGame,InputCancelled):raise
+            except Exception as exc:attempts.append({'backend':name,'ok':False,'error':str(exc)[:500]})
+        raise ValueError('Captura indisponível: '+'; '.join(str(a.get('error')) for a in attempts))
+    def _ensure_input(self):
+        if self._kb is not None:return
+        if self.input_factory:self._kb,self._mouse=self.input_factory()
+        else:
+            from pynput import keyboard,mouse
+            self._kb,self._mouse=keyboard.Controller(),mouse.Controller()
+    def _check(self,frame,cancel,x=None,y=None):
+        if cancel.is_set():raise InputCancelled('entrada cancelada')
+        if self._window()!=frame.window:raise InputFocusLost('janela mudou antes da entrada')
+        if x is not None:
+            if not 15<=x<frame.window['w']-15 or not 15<=y<frame.window['h']-15:raise ValueError('ponto próximo da borda da janela')
+            if not self.point_checker(frame.window,x,y):raise InputFocusLost('outro aplicativo cobre o destino')
+    def click(self,frame,x,y,button,cancel):
+        if button not in ('left','right'):raise ValueError('botão inválido')
+        self._check(frame,cancel,x,y);self._ensure_input()
+        self._mouse.position=(frame.window['x']+x,frame.window['y']+y)
+        self._check(frame,cancel,x,y)
+        if self.input_factory:self._mouse.click(button)
+        else:
+            from pynput.mouse import Button
+            key=getattr(Button,button)
+            self._mouse.press(key)
+            try:cancel.wait(.025)
+            finally:self._mouse.release(key)
+    def press(self,frame,key,cancel):
+        if key not in {'q','w','e','r','d','f','1','2','space','esc'}:raise ValueError('tecla não permitida')
+        self._check(frame,cancel);self._ensure_input()
+        if key in ('space','esc'):
+            if self.input_factory:key='Key.'+key
+            else:
+                from pynput.keyboard import Key
+                key=getattr(Key,key)
+        self._kb.press(key)
+        try:cancel.wait(.03)
+        finally:self._kb.release(key)
+
+    def drag(self,frame,start,end,cancel):
+        self._check(frame,cancel,*start);self._check(frame,cancel,*end);self._ensure_input()
+        self._mouse.position=(frame.window['x']+start[0],frame.window['y']+start[1])
+        if self.input_factory:button='left'
+        else:
+            from pynput.mouse import Button
+            button=Button.left
+        self._check(frame,cancel,*start);self._mouse.press(button)
         try:
-            if geometry!=self._geometry or self._capture is None:
-                self._geometry=geometry
-                self._capture=self.capture_factory(SimpleNamespace(**{k:before[k] for k in ('x','y','w','h')}))
-            image=self._capture()
-            problem,metrics=validate(image)
-            self.last_capture['attempts'].append({'backend':'mss','ok':not problem,'error':problem,**metrics})
-            if not problem:
-                self.last_capture['selected']='mss'
-                return Frame(image,before,started)
-        except (WaitingForGame,InputCancelled):raise
-        except Exception as exc:
-            self.last_capture['attempts'].append({'backend':'mss','ok':False,'error':redact_text(exc)})
-        if self.wgc_factory is None:
-            raise ValueError(self.last_capture['attempts'][-1]['error'])
-        try:
-            def valid():
-                return self._window()==before
-            image,started=self.wgc_factory().grab(before,valid)
-            problem,metrics=validate(image)
-            self.last_capture['attempts'].append({'backend':'windows_graphics_capture','ok':not problem,'error':problem,**metrics})
-            if not problem:
-                self.last_capture['selected']='windows_graphics_capture'
-                return Frame(image,before,started)
-        except (WaitingForGame,InputCancelled,InputFocusLost):raise
-        except Exception as exc:
-            self.last_capture['attempts'].append({'backend':'windows_graphics_capture','ok':False,'error':redact_text(exc)})
-        raise ValueError('Captura indisponível pelos métodos do Windows: '+
-                         '; '.join(row['backend']+': '+str(row.get('error')) for row in self.last_capture['attempts'])+
-                         '. O relatório contém o diagnóstico de cada método; nenhuma ação foi enviada.')
-
-    def _take_screenshot(self,window,valid):
-        class Guard:
-            def focused(self,**kwargs):return valid()
-        calibration=SimpleNamespace(input=SimpleNamespace(key_hold_s=.03))
-        backend=DesktopInput(calibration,Guard(),controller_factory=self.input_factory)
-        backend.set_cancel_event(CaptureSignal(valid))
-        backend.press('insert')
-
-    def _input(self,frame,x,y,cancel):
-        desktop=self
-        class Guard:
-            def focused(self,**kwargs):
-                if cancel.is_set():return False
-                try:return desktop._window()==frame.window and desktop.point_checker(frame.window,x,y)
-                except (WaitingForGame,InputCancelled):return False
-        if cancel.is_set():raise InputCancelled('teste visual cancelado')
-        if not Guard().focused():raise InputFocusLost('a janela mudou antes do clique')
-        w=frame.window
-        # Margens impedem bordas/controles de janela. O botão de navegação é configurado por jogo.
-        if not 20<=x<w['w']-20 or not 20<=y<w['h']-20:
-            raise ValueError('clique fora da área interna da janela do jogo')
-        calibration=SimpleNamespace(resolution=[w['w'],w['h']],capture_region=SimpleNamespace(x=w['x'],y=w['y']))
-        backend=DesktopInput(calibration,Guard(),controller_factory=self.input_factory)
-        backend.set_cancel_event(cancel)
-        return backend
-
-    def click(self,frame,x,y,cancel):
-        self._input(frame,x,y,cancel).click(x,y,self.navigation_button)
-
-    def use(self,frame,x,y,cancel,controls):
-        backend=self._input(frame,x,y,cancel)
-        backend.calib.input=controls
-        backend._use_click(x,y)
+            for step in range(1,6):
+                if cancel.wait(.03):raise InputCancelled('arraste cancelado')
+                x=int(start[0]+(end[0]-start[0])*step/5);y=int(start[1]+(end[1]-start[1])*step/5)
+                self._check(frame,cancel,x,y);self._mouse.position=(frame.window['x']+x,frame.window['y']+y)
+        finally:self._mouse.release(button)

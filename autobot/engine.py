@@ -1,0 +1,286 @@
+from __future__ import annotations
+from collections import deque
+import json
+from pathlib import Path
+import re
+import secrets
+import threading
+import time
+import zipfile
+from pydantic import ValidationError
+from .errors import InputCancelled,InputFocusLost,WaitingForGame
+from .llm import OllamaClient,image_payload
+from .logs import EventStore
+from .models import Decision
+from .policy import Policy,MutationJournal
+from .settings import Settings,EXECUTABLE
+from .vision import HealthGuard,distance
+from .visual.desktop import WindowDesktop
+from . import __version__
+
+class FrameSource:
+    """Único produtor de quadros. Nenhuma captura usa teclado ou grava arquivos."""
+    def __init__(self,desktop,cancel,on_frame=lambda f:None,interval=.2):
+        self.desktop=desktop;self.cancel=cancel;self.on_frame=on_frame;self.interval=interval
+        self.lock=threading.RLock();self.frame=None;self.seq=0;self.error=None;self.local_stop=threading.Event()
+        self.thread=threading.Thread(target=self._run,daemon=True,name='albion-capture')
+    def _run(self):
+        while not self.cancel.is_set() and not self.local_stop.is_set():
+            began=time.monotonic()
+            try:
+                frame=self.desktop.capture()
+                self.on_frame(frame)
+                with self.lock:self.frame=frame;self.seq+=1;self.error=None
+            except Exception as exc:
+                with self.lock:self.frame=None;self.error=exc
+            self.local_stop.wait(max(.02,self.interval-(time.monotonic()-began)))
+    def start(self):self.thread.start();return self
+    def get(self,after=None,timeout=4):
+        until=time.monotonic()+timeout;error=None
+        while time.monotonic()<until:
+            if self.cancel.is_set():raise InputCancelled('sessão cancelada')
+            with self.lock:
+                if self.frame is not None and (after is None or self.seq>after) and time.monotonic()-self.frame.captured_at<1.5:return self.frame,self.seq
+                error=self.error
+            if isinstance(error,WaitingForGame):raise error
+            if isinstance(error,InputFocusLost):raise error
+            if self.cancel.wait(.025):raise InputCancelled('sessão cancelada')
+        raise ValueError('nenhum quadro recente recebido do Albion'+(': '+str(error)[:500] if error else ''))
+    def close(self):self.local_stop.set();self.thread.join(.3)
+
+class Agent:
+    def __init__(self,directory,knowledge,settings=None,desktop_factory=WindowDesktop,client_factory=OllamaClient):
+        self.directory=Path(directory);self.directory.mkdir(parents=True,exist_ok=True)
+        self.knowledge=knowledge;self.settings=settings or Settings();self.desktop_factory=desktop_factory;self.client_factory=client_factory
+        self.logs=EventStore(self.directory/'events.sqlite3');self.journal=MutationJournal(self.directory/'operation.json')
+        self.lock=threading.RLock();self.input_lock=threading.Lock();self.health_lock=threading.Lock()
+        self.cancel=threading.Event();self.thread=None;self.listener=None;self.closed=False
+        self.session='';self.state='idle';self.note='Pronto para iniciar no Albion Online.';self.deadline=0
+        self.actions=0;self.decisions=0;self.confirmed=0;self.latest=None;self.last_decision=None;self.report=None;self.latency=0;self.phase='work';self.auto_home='';self.work_area=''
+        self.guard=HealthGuard();self.hp=None;self.last_heal=-1e9;self.heal_armed=False;self.interventions=0;self.emergency=False
+        self.monitor=None;self.progress={};self._images=deque(maxlen=3);self.hotkey_ready=False
+    def install_hotkey(self):
+        try:
+            from pynput.keyboard import Listener,Key
+            def press(key):
+                if key==Key.f12:self.stop('Parada de emergência pelo F12.',True)
+            self.listener=Listener(on_press=press);self.listener.start();self.hotkey_ready=True
+        except Exception:self.hotkey_ready=False
+    def status(self):
+        with self.lock:
+            return {'version':__version__,'game':'Albion Online','server':self.settings.server,'state':self.state,'note':self.note,
+                'active':bool(self.thread and self.thread.is_alive()),'session':self.session,
+                'remaining_s':max(0,int(self.deadline-time.monotonic()+.999)) if self.state=='countdown' else 0,
+                'actions_sent':self.actions,'decisions':self.decisions,'results_reported_by_model':self.confirmed,
+                'hp_fast':self.hp,'health_guard_ready':self.guard.armed,'inference_s':round(self.latency,2),
+                'decision':self.last_decision,'pending_operation':self.journal.pending,'has_report':bool(self.report),
+                'hotkey_ready':self.hotkey_ready,'progress':self.progress,'phase':self.phase,'home':self.auto_home or self.settings.home,'work_area':self.work_area or self.settings.destination}
+    def _state(self,state,note):
+        with self.lock:self.state=state;self.note=str(note)[:1500]
+    def event(self,kind,note='',**data):self.logs.emit(self.session,kind,note,**data)
+    def _idle(self):
+        if self.closed:raise ValueError('aplicativo encerrado')
+        if self.thread and self.thread.is_alive():raise ValueError('aguarde o encerramento da operação anterior; respostas canceladas não geram entradas')
+    def configure(self,settings):
+        with self.lock:self._idle();settings.save(self.directory/'settings.json');self.settings=settings
+    def start(self,mode='continuous'):
+        if mode not in ('continuous','test','capture'):raise ValueError('modo inválido')
+        with self.lock:
+            self._idle();cfg=self.settings.model_copy(deep=True)
+            if mode=='test':cfg.activity='explore';cfg.max_actions=3;cfg.max_minutes=3
+            if mode!='capture' and not cfg.observe_only:
+                if self.journal.pending:raise ValueError('operação de inventário pendente: confira o registro antes de iniciar outra sessão')
+                if cfg.activity not in EXECUTABLE:raise ValueError('atividade disponível para consulta e planejamento; execução específica ainda não habilitada. Use observação para analisar a tela.')
+            self.session=secrets.token_hex(12);self.cancel=threading.Event();self.emergency=False;self.actions=0;self.decisions=0;self.confirmed=0
+            self.latest=None;self.last_decision=None;self.report=None;self._images.clear();self.guard=HealthGuard();self.hp=None;self.heal_armed=False;self.interventions=0;self.phase='work';self.auto_home=cfg.home;self.work_area=cfg.destination
+            self.deadline=time.monotonic()+cfg.startup_delay_s;self._state('countdown','Use Alt+Tab para deixar Albion Online em primeiro plano.')
+            self.thread=threading.Thread(target=self._run,args=(mode,cfg,self.cancel),daemon=True,name='albion-agent');self.thread.start()
+            return self.status()
+    def stop(self,reason='Sessão interrompida pelo usuário.',emergency=False):
+        self.cancel.set()
+        with self.lock:
+            self.emergency=self.emergency or emergency;self.state='emergency' if self.emergency else 'stopped';self.note=reason
+        if self.session:self.event('stop',reason,emergency=emergency)
+        return self.status()
+    def pull(self):
+        with self.lock:
+            self._idle();self.cancel=threading.Event();cancel=self.cancel;client=self.client_factory(self.settings.model)
+            self._state('downloading','Baixando modelo de visão pelo Ollama local.')
+            def worker():
+                try:
+                    client.pull(lambda p:setattr(self,'progress',p),cancel)
+                    self._state('stopped' if cancel.is_set() else 'ready','Download interrompido.' if cancel.is_set() else 'Modelo local disponível.')
+                except Exception as exc:self._state('failed',str(exc))
+            self.thread=threading.Thread(target=worker,daemon=True);self.thread.start();return self.status()
+    def _monitor_frame(self,frame,desktop,cfg,cancel):
+        if cancel.is_set():return
+        with self.health_lock:value=self.guard.read(frame)
+        self.hp=value
+        if value is None:return
+        if value<cfg.retreat_hp and cfg.heal_key and self.heal_armed and time.monotonic()-self.last_heal>=cfg.heal_cooldown_s:
+            with self.input_lock:
+                if cancel.is_set() or time.monotonic()-self.last_heal<cfg.heal_cooldown_s:return
+                desktop.press(frame,cfg.heal_key,cancel)
+                self.last_heal=time.monotonic();self.interventions+=1
+                self.event('heal_sent','Atalho de cura configurado acionado pela leitura rápida de vida.',key=cfg.heal_key,hp=value)
+        if value<cfg.critical_hp and time.monotonic()-self.last_heal>2:
+            self.event('critical_health','Vida crítica; execução interrompida.',hp=value);self.stop('Vida crítica. Confira o personagem antes de retomar.',True)
+    def _keep_frame(self,frame):
+        png=image_payload(frame.image);self._images.append(png)
+        folder=self.directory/'frames';folder.mkdir(exist_ok=True)
+        temp=folder/'latest.tmp';temp.write_bytes(png);temp.replace(folder/'latest.png')
+        self.latest=frame;return png
+    def _run(self,mode,cfg,cancel):
+        desktop=None;source=None;history=[];began=time.monotonic();invalid=0;blocked=0;stalls=0;last_zone=None;last_signature=None;last_action_image=None
+        try:
+            self.event('session_started','Nova sessão Albion.',mode=mode,settings=cfg.model_dump())
+            if cancel.wait(max(0,self.deadline-time.monotonic())):raise InputCancelled('cancelado durante a contagem')
+            began=time.monotonic()
+            desktop=self.desktop_factory();self._state('capturing','Localizando a janela do Albion.')
+            source=FrameSource(desktop,cancel,lambda f:self._monitor_frame(f,desktop,cfg,cancel)).start();self.monitor=source
+            client=None if mode=='capture' else self.client_factory(cfg.model)
+            if client:
+                self._state('checking_model','Verificando o modelo de visão local.')
+                if not client.check().get('ready'):raise ValueError('Modelo local ausente. Use Baixar modelo no painel.')
+            while not cancel.is_set() and time.monotonic()-began<cfg.max_minutes*60 and self.actions<cfg.max_actions:
+                try:before,seq=source.get()
+                except WaitingForGame as exc:
+                    self._state('waiting_focus',str(exc))
+                    if cancel.wait(.4):raise InputCancelled('sessão cancelada')
+                    continue
+                png=self._keep_frame(before)
+                if mode=='capture':self._state('capture_ready','Imagem do Albion capturada. Confira a prévia ou o relatório.');break
+                self._state('thinking','Lendo a tela e escolhendo a próxima ação. A latência depende do modelo e do PC.')
+                effective=self._effective_settings(cfg,last_zone,history)
+                context=self.knowledge.context(effective,last_zone);context['pending_operation']=self.journal.pending;context['session_phase']=self.phase
+                intervention=self.interventions;start_read=time.monotonic()
+                try:d=client.decide(png,effective,context,history)
+                except ValidationError as exc:
+                    if cancel.is_set():raise InputCancelled('resposta cancelada')
+                    invalid+=1;self.event('model_response_rejected','Resposta inválida; nenhuma entrada enviada.',errors=exc.errors(include_input=False,include_context=False,include_url=False)[:8])
+                    history.append({'result':'Resposta inválida. Uma ação exige cena playing, target compatível, caixa do destino e coordenadas dentro dela; dúvida exige wait.'})
+                    if invalid>=2:raise ValueError('Duas respostas inválidas da IA. Confira o relatório; nenhum clique dessas respostas foi enviado.')
+                    continue
+                self.latency=time.monotonic()-start_read
+                if cancel.is_set():raise InputCancelled('resposta descartada após cancelamento')
+                invalid=0;self.decisions+=1;self.last_decision=d.model_dump();last_zone=d.zone or last_zone
+                self._update_phase(cfg,d,last_zone)
+                self.event('decision',d.reason,decision=d.model_dump(),latency_s=round(self.latency,3))
+                if self.journal.pending:
+                    if not self.journal.reconcile(d):raise ValueError('Retorno da operação de inventário não foi confirmado. Registro preservado; confira antes de repetir.')
+                    self.event('operation_confirmed','Retorno de inventário conferido.');self.confirmed+=1;history.append({'result':'operação de inventário confirmada'});continue
+                if d.operation_done is True and history:self.confirmed+=1
+                if cfg.observe_only:
+                    self._state('observing',d.reason);history.append({'observation':d.model_dump(),'result':'observação sem entradas'});history=history[-6:]
+                    if cancel.wait(1):raise InputCancelled('observação cancelada')
+                    continue
+                if mode=='test' and d.action not in ('move','wait'):
+                    blocked+=1;history.append({'result':'Teste curto aceita apenas move ou wait.'})
+                    if blocked>=3:raise ValueError('IA não forneceu movimento válido para o teste curto.')
+                    continue
+                fresh,fseq=source.get(after=seq)
+                if intervention!=self.interventions:
+                    history.append({'result':'houve intervenção de vida durante a leitura; reavaliar'});continue
+                with self.health_lock:calibrated=self.guard.calibrate(d,before)
+                if calibrated:
+                    for _ in range(2):fresh,fseq=source.get(after=fseq)
+                effective=self._effective_settings(cfg,last_zone,history)
+                policy=getattr(self,'_policy',None)
+                if policy is None or policy.settings.activity!=effective.activity:self._policy=policy=Policy(effective,self.knowledge)
+                blocker=policy.check(d,before,fresh,self.hp if self.guard.armed else None)
+                if blocker:
+                    self._state('reassessing',blocker);self.event('blocked',blocker)
+                    history.append({'result':blocker});history=history[-6:];blocked+=1
+                    if blocked>=5:raise ValueError('Cinco leituras sem ação válida: '+blocker)
+                    if cancel.wait(.5):raise InputCancelled('sessão cancelada')
+                    continue
+                blocked=0
+                signature=(d.action,d.target_label,last_zone,d.x//50,d.y//50)
+                if signature==last_signature and last_action_image is not None and distance(last_action_image,fresh.image)<.012 :stalls+=1
+                else:stalls=0
+                if stalls>=2:raise ValueError('Ação repetida sem progresso observável. Sessão interrompida para evitar um ciclo.')
+                self._state('acting',d.reason)
+                self.event('action_attempted',d.reason,action=d.action,target=d.target,x=d.x,y=d.y)
+                with self.input_lock:
+                    if cancel.is_set():raise InputCancelled('ação cancelada')
+                    if d.action in ('deposit','equip'):self.journal.begin(d)
+                    if d.action=='cast':
+                        if d.target=='mob':
+                            desktop.click(fresh,*fresh.client_point(d.x,d.y),cfg.attack_button,cancel)
+                            self.event('target_click_sent','Clique no alvo antes da habilidade.',x=d.x,y=d.y)
+                        desktop.press(fresh,d.key,cancel);policy.last_keys[d.key]=time.monotonic()
+                        if d.target=='ui' and cfg.heal_key and d.key==cfg.heal_key and d.key_is_heal is True and d.confidence>=.95:
+                            self.heal_armed=True;self.last_heal=time.monotonic()
+                    elif d.action in ('deposit','equip'):
+                        b=d.destination_box;end=fresh.client_point(b.x+b.w//2,b.y+b.h//2)
+                        desktop.drag(fresh,fresh.client_point(d.x,d.y),end,cancel)
+                    else:
+                        button=cfg.movement_button if d.action in ('move','retreat') else cfg.attack_button if d.action=='attack' else 'left'
+                        desktop.click(fresh,*fresh.client_point(d.x,d.y),button,cancel)
+                    self.actions+=1
+                self.event('action_sent',d.reason,action=d.action,target=d.target,label=d.target_label,x=d.x,y=d.y)
+                history.append({'action':d.model_dump(),'result':'entrada enviada; conclusão ainda não confirmada'});history=history[-6:]
+                last_signature=signature;last_action_image=fresh.image
+                if cancel.wait(1):raise InputCancelled('sessão cancelada')
+            else:
+                if not cancel.is_set():self._state('finished','Limite configurado de tempo ou ações atingido.')
+        except InputFocusLost as exc:self._state('paused','Foco/posição da janela mudou: '+str(exc))
+        except InputCancelled:
+            if not self.emergency:self._state('stopped','Sessão interrompida; respostas pendentes descartadas.')
+        except Exception as exc:
+            if not cancel.is_set():self._state('blocked',str(exc))
+            self.event('failure',str(exc))
+        finally:
+            cancel.set()
+            if source:source.close()
+            self.monitor=None;self._policy=None
+            self.event('session_finished',self.note,actions_sent=self.actions,state=self.state)
+            self._save_report(cfg,desktop)
+    def _update_phase(self,cfg,d,zone):
+        current=self.knowledge.resolve_zone(zone) if zone else None
+        if current and not self.auto_home:
+            city=self.knowledge.nearest_city(current['id'],cfg.allowed_zones)
+            if city:self.auto_home=city['name'];self.event('home_selected','Cidade base escolhida pela conexão estática permitida.',zone=city['name'])
+        if current and not self.work_area and cfg.activity in ('mixed','gather','pve','dungeon'):
+            area=self.knowledge.recommend_area(current['id'],cfg.allowed_resources,cfg.max_resource_tier,cfg.allowed_zones)
+            if area:self.work_area=area['name'];self.event('work_area_selected','Região de referência escolhida; nós/monstros ainda precisam ser vistos na tela.',zone=area['name'])
+        hp=self.hp if self.guard.armed else d.hp_percent if d.vitals_confidence>=.9 else None
+        loaded=d.load_percent is not None and d.vitals_confidence>=.9 and d.load_percent>=cfg.return_load
+        if cfg.activity in ('mixed','gather','pve','dungeon'):
+            if loaded or hp is not None and hp<cfg.retreat_hp:self.phase='returning'
+            if self.phase=='returning' and current and 'CITY' in current['type']:
+                self.phase='banking' if loaded else 'recovery'
+            if self.phase=='banking' and d.load_percent is not None and d.vitals_confidence>=.9 and d.load_percent<cfg.return_load:
+                self.phase='recovery'
+            if self.phase=='recovery' and hp is not None and hp>=90:self.phase='work'
+    def _effective_settings(self,cfg,zone,history):
+        effective=cfg.model_copy(deep=True);effective.home=self.auto_home or cfg.home
+        effective.destination=self.work_area or cfg.destination
+        if self.phase in ('returning','recovery'):
+            effective.activity='return';effective.destination=effective.home
+            effective.objective='Retornar à cidade base pela rota permitida e recuperar a vida. '+cfg.objective
+        elif self.phase=='banking':
+            effective.activity='bank';effective.destination=effective.home
+            effective.objective='Localizar o banco na cidade e depositar apenas matérias-primas permitidas; conferir cada resultado. '+cfg.objective
+        elif effective.destination and zone and cfg.activity in ('mixed','gather','pve','dungeon'):
+            target=self.knowledge.resolve_zone(effective.destination);current=self.knowledge.resolve_zone(zone)
+            if target and current and target['id']!=current['id']:
+                effective.activity='transport';effective.objective='Chegar à região de trabalho '+target['name']+' antes de iniciar coleta/PvE. '+cfg.objective
+        return effective
+    def _save_report(self,cfg,desktop):
+        try:
+            folder=self.directory/'reports';folder.mkdir(exist_ok=True);path=folder/f'Albion-{self.session}.zip';temp=path.with_suffix('.tmp')
+            report={'format':'autobot.albion.v1','app_version':__version__,'session':self.session,'status':{**self.status(),'active':False},'settings':cfg.model_dump(),
+                    'events':self.logs.search(limit=500,session=self.session),'capture_diagnostics':getattr(desktop,'last_capture',{}),
+                    'knowledge':self.knowledge.manifest,'verification':'Entradas enviadas e resultados relatados pelo modelo são contagens diferentes. Não comprovam sessão longa nem ausência de perda no jogo real.'}
+            with zipfile.ZipFile(temp,'w',zipfile.ZIP_DEFLATED) as z:
+                z.writestr('report.json',json.dumps(report,ensure_ascii=False,indent=2))
+                for i,png in enumerate(self._images):z.writestr(f'frame-{i+1}.png',png)
+            temp.replace(path);self.report=path
+            owned=sorted((p for p in folder.glob('Albion-*.zip') if re.fullmatch(r'Albion-[0-9a-f]{24}\.zip',p.name)),key=lambda p:p.stat().st_mtime,reverse=True)
+            for p in owned[10:]:p.unlink()
+        except Exception as exc:self.event('report_error',str(exc))
+    def close(self):
+        self.closed=True;self.stop('Aplicativo encerrado.')
+        if self.listener:self.listener.stop()
+        if self.thread:self.thread.join(.3)

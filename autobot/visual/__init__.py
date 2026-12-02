@@ -1,1 +1,1 @@
-"""Agente visual local: captura, decisão por IA, clique e verificação."""
+"""Captura de janela e entradas físicas para Albion Online."""
