@@ -51,6 +51,8 @@ def self_test(directory,report):
         if sys.platform=='win32':
             import mss,pynput,windows_capture
             import tkinter
+            from .ocr import native_self_check
+            native_self_check()
         result={'passed':True,'frozen':bool(getattr(sys,'frozen',False)),'version':__version__,'game':'Albion Online','server':app.settings.server,'physical_inputs':0,'counts':app.knowledge.manifest['counts']}
         Path(report).write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8');return 0
     finally:server.shutdown()

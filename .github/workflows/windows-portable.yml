@@ -30,6 +30,13 @@ jobs:
         run: python -m pip install -e ".[dev,real,build]"
       - name: Test source
         run: python -m pytest -q
+      - name: Ensure local OCR language capability
+        shell: pwsh
+        run: |
+          $capability = Get-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0'
+          if ($capability.State -ne 'Installed') { Add-WindowsCapability -Online -Name $capability.Name }
+      - name: Verify native OCR
+        run: python scripts/smoke_ocr_windows.py
       - name: Verify native visual capture and targeted input
         run: python scripts/smoke_visual_windows.py
       - name: Build self-contained Windows executable

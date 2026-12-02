@@ -57,6 +57,7 @@ class Policy:
                 if d.target!='mob' and d.key_is_heal is not True:return 'habilidade fora de alvo só pode ser cura identificada'
                 if hp<s.retreat_hp and d.key_is_heal is not True:return 'vida baixa: habilidade proposta não é cura'
                 if time.monotonic()-self.last_keys.get(d.key,-1e9)<1:return 'intervalo mínimo entre habilidades'
+        if d.action=='mount' and (d.mount_target is None or d.mount_target==d.mounted):return 'montaria sem transição desejada; não alternar botão'
         if d.action=='mount' and d.mounted is None:return 'estado de montaria desconhecido; não alternar o controle'
         if d.action in ('gather','harvest'):
             if d.mounted is not False:return 'coleta exige personagem confirmado sem montaria'

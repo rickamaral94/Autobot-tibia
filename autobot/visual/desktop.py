@@ -151,7 +151,7 @@ class WindowDesktop:
         self._check(frame,cancel,x,y)
 
     def press(self,frame,key,cancel):
-        if key not in {'q','w','e','r','d','f','1','2','space','esc'}:raise ValueError('tecla não permitida')
+        if key not in {'q','w','e','r','d','f','1','2','space','esc','i'}:raise ValueError('tecla não permitida')
         self._check(frame,cancel);self._ensure_input()
         if key in ('space','esc'):
             if self.input_factory:key='Key.'+key
