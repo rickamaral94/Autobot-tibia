@@ -349,8 +349,12 @@ class PanelServer:
                         and app.ctrl.state.value == 'PAUSADO' and app.ctrl.pause_kind != 'critico'
                         and not app.ctrl.progress_guard.confirmed)
         folder=self.capture_options.checked_folder() if self.capture_options.source=='tibia_screenshots' else None
+        import hashlib
+        identity=hashlib.sha256(str(folder).casefold().encode()).hexdigest()[:24] if folder else 'windows'
+        state_path=app.log_dir/'visual'/'native-ownership'/(identity+'.json')
         return WindowDesktop(app.bundle.profile.safety.client_window_title,parent_ok,
-                             require_character_title=app.bundle.server.client.interface_preset=='tibia_official',native_folder=folder)
+                             require_character_title=app.bundle.server.client.interface_preset=='tibia_official',native_folder=folder,
+                             native_state_path=state_path,cleanup_previous=self.capture_options.cleanup_previous)
 
     def _visual_metadata(self):
         from ..app import environment_report

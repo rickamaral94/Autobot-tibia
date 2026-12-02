@@ -149,7 +149,7 @@ class VisualBackend(InputBackend):
                 or location.target_id != identity or location.surface not in allowed[cmd.kind]):
             raise InputFocusLost('destino visual do comando não foi confirmado')
         target = self._fresh(base)
-        x, y = int(location.x*target.window['w']/1000), int(location.y*target.window['h']/1000)
+        x, y = target.client_point(location.x,location.y)
         if cmd.kind == Kind.USE_AT:
             cfg = self.legacy.calib.input
             self.desktop.use(target, x, y, self.input_cancel, cfg)

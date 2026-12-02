@@ -35,6 +35,7 @@ def main():
         u.SetForegroundWindow(hwnd)
         d=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True)
         frame=d.capture()
+        assert frame.window.get('monitor_scale_percent') is not None,frame.window
         # Forçar a alternativa: comprovar API nativa e recorte na janela sintética.
         wgc=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True,
             capture_factory=lambda r:lambda:np.zeros((r.h,r.w,3),np.uint8),wgc_factory=WgcCapture)
@@ -75,7 +76,8 @@ def main():
             assert native.last_capture['selected']=='tibia_screenshots'
             assert second_native.captured_at>first_native.captured_at
             assert np.max(np.abs(first_native.image[300,400].astype(int)-[0,144,80]))<=3
-            assert older.exists() and len(list(Path(folder).glob('*.png')))==3
+            assert older.exists() and len(list(Path(folder).glob('*.png')))==2
+            assert not (Path(folder)/'new-1.png').exists() and (Path(folder)/'new-2.png').exists()
         root.unbind('<Insert>')
         cancel=threading.Event();cancel.set()
         try:d.click(frame,400,300,cancel)
@@ -91,7 +93,7 @@ def main():
         try:d.click(frame,400,300,threading.Event())
         except InputFocusLost:pass
         else:raise AssertionError('janela redimensionada aceitou clique antigo')
-        print(json.dumps({'native_client_capture':True,'native_insert_received':len(inserts),'fresh_png_handoff':True,'native_wgc_capture':True,'wgc_client_crop':True,'actual_click_received':True,
+        print(json.dumps({'native_client_capture':True,'native_insert_received':len(inserts),'fresh_png_handoff':True,'native_previous_png_deleted':True,'monitor_scale_api':frame.window['monitor_scale_percent'],'native_wgc_capture':True,'wgc_client_crop':True,'actual_click_received':True,
             'clicks':clicks,'cancel_blocks_input':True,'resize_blocks_stale_click':True,
             'scope':'synthetic Windows window, not Tibia gameplay'}))
     finally:root.destroy()

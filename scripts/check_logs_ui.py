@@ -203,9 +203,20 @@ def main():
                 page.screenshot(path=str(output/'visual-session.png'),full_page=True)
                 page.locator('#vSource').select_option('tibia_screenshots')
                 page.locator('#vDirectory').fill(str(output.resolve()))
-                page.locator('#vSourceSave').click()
+                assert page.locator('#vCleanup').is_checked()
+                page.locator('#vCleanup').uncheck()
+                with page.expect_response(lambda response: response.url.endswith('/api/visual/options') and response.request.method=='POST') as saved:
+                    page.locator('#vSourceSave').click()
+                assert saved.value.ok
                 page.wait_for_function("document.querySelector('#vSourceStatus').textContent.includes('Fonte salva')")
                 assert srv.capture_options.source=='tibia_screenshots'
+                assert srv.capture_options.cleanup_previous is False
+                page.locator('#vCleanup').check()
+                with page.expect_response(lambda response: response.url.endswith('/api/visual/options') and response.request.method=='POST') as saved:
+                    page.locator('#vSourceSave').click()
+                assert saved.value.ok
+                page.wait_for_function("document.querySelector('#vSourceStatus').textContent.includes('Fonte salva')")
+                assert srv.capture_options.cleanup_previous is True
                 page.locator('#vCapture').click()
                 page.wait_for_function("document.querySelector('#vStatus').textContent.includes('capture_ready')")
                 with page.expect_download() as download:

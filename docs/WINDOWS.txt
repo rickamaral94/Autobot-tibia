@@ -145,14 +145,33 @@ A contagem de Alt+Tab continua valendo antes da primeira tecla.
 
 Nessa fonte, Diagnosticar captura pressiona Insert (sem cliques de jogo). Cada leitura
 solicita um print novo e aguarda um PNG novo/atualizado terminar de gravar. Imagens
-anteriores, pretas, incompletas ou com tamanho diferente da area cliente nao sao
-aceitas para atuar. O relatorio distingue solicitacoes de captura e comandos do jogo.
+anteriores, pretas e incompletas nao sao aceitas para atuar. Dimensoes divergentes
+precisam conferir com a escala independente do Windows, conforme a secao 0.3.15. O relatorio distingue solicitacoes de captura e comandos do jogo.
 Nao ha leitura de memoria nem alteracao do cliente ou das protecoes do sistema.
 
-Os arquivos do Tibia sao preservados. Para limitar uso de disco: intervalo minimo
-1 s entre solicitacoes, limite 512 MB de novos arquivos por sessao e reserva minima
-512 MB livres. Ao atingir limite ou perder foco/cancelar, novas entradas param.
+Na 0.3.14, todos os arquivos eram preservados, com intervalo minimo de 1 s e
+limite cumulativo de 512 MB. A politica atual de limpeza e frequencia esta descrita
+na secao 0.3.15 abaixo. Perder foco/cancelar interrompe novas entradas.
 
 O teste Windows usa uma janela sintetica que recebe Insert de verdade e grava dois
 PNGs para confirmar o fluxo; isso nao valida o Tibia real ou uma rotina de caca.
 O perfil de fabrica continua sem regras e trajetos de caca configurados.
+
+CAPTURA NATIVA E LIMPEZA (0.3.15)
+O caso de PNG 1536x793 e janela 1920x991 pode ser escala de 125% do Windows.
+A captura agora consulta a escala do monitor; quando as dimensoes conferem,
+aceita o PNG original e converte os cliques para as coordenadas fisicas da janela.
+Sem confirmacao do Windows, dimensoes divergentes continuam bloqueadas.
+
+Em IA visual local, escolha Print do proprio Tibia, confira a pasta e aplique.
+A opcao Manter apenas o ultimo print novo gerado pelo robo vem marcada.
+Depois de receber o PNG novo completo, apaga o anterior registrado pelo robo.
+Arquivos que ja estavam na pasta e prints editados sao preservados. O registro
+continua entre sessoes. Se nao conseguir apagar, pausa novas capturas.
+Captura sob demanda, ate 5 solicitacoes por segundo, reduzida se a gravacao demorar.
+Nao gera milhares de PNGs por segundo nem garante inferencia nessa frequencia.
+Com limpeza ligada, o limite cumulativo de 512 MB nao se aplica; a reserva minima
+de 512 MB livres continua. Desmarcar a limpeza conserva o limite cumulativo.
+Use Diagnosticar captura (8s), Alt+Tab e confira o relatorio antes de testar
+o deslocamento. O modelo Ollama ja instalado nao precisa ser baixado de novo.
+Isso corrige captura/geometria; ainda requer validacao no seu cliente real.
