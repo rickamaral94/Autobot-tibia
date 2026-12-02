@@ -139,7 +139,8 @@ salva localmente e vale para diagnostico, teste de deslocamento e sessao visual.
 
 Insert deve estar vinculado a Take Screenshot no jogo. Deixe o personagem conectado
 e feche menus antes de testar. No Tibia, desmarque Only Capture Game Window para
-incluir a interface completa e desative Keep Backlog para evitar multiplos arquivos.
+incluir a interface completa. Desative Keep Backlog e capturas automaticas para
+evitar multiplos arquivos.
 A contagem de Alt+Tab continua valendo antes da primeira tecla.
 
 Nessa fonte, Diagnosticar captura pressiona Insert (sem cliques de jogo). Cada leitura

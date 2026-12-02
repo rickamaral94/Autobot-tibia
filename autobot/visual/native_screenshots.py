@@ -58,12 +58,12 @@ class NativeScreenshots:
         self.folder=Path(folder).resolve();self.trigger=trigger
         self.timeout_s=timeout_s;self.min_interval_s=min_interval_s;self.disk_usage=disk_usage
         self.lock=threading.Lock();self.last_request=-1e9
-        self.requests=0;self.frames=0;self.new_bytes=0;self._sizes={};self.last_file=None
+        self.requests=0;self.frames=0;self.new_bytes=0;self._sizes={};self.last_file=None;self.recent_files=[]
 
     def status(self):
         return {'capture_key':'insert','native_capture_requests':self.requests,'native_frames_received':self.frames,
                 'new_file_bytes':self.new_bytes,'max_session_bytes':self.MAX_SESSION_BYTES,
-                'file':self.last_file,'directory':str(self.folder)}
+                'file':self.last_file,'recent_files':list(self.recent_files),'directory':str(self.folder)}
 
     def _scan(self):
         out={}
@@ -94,17 +94,21 @@ class NativeScreenshots:
             self.requests+=1;self.last_request=time.monotonic()
             self.trigger(window,valid)
             deadline=time.monotonic()+self.timeout_s
-            previous={};last_error='nenhum PNG novo ou atualizado foi recebido'
+            previous={};last_change=time.monotonic();last_error='nenhum PNG novo ou atualizado foi recebido'
             while time.monotonic()<deadline:
                 self._check(valid)
                 current=self._scan()
                 changed={n:fp for n,fp in current.items() if n not in baseline or baseline[n]!=fp}
+                self.recent_files=sorted(changed)[-10:]
+                if len(changed)>1:
+                    raise ValueError('Mais de um PNG foi gerado ou alterado durante a captura. Desative Keep Backlog e capturas automáticas no Tibia; nenhum quadro será escolhido por adivinhação.')
+                if changed!=previous:last_change=time.monotonic()
                 for name,fp in changed.items():
                     old=self._sizes.get(name,0)
                     self.new_bytes+=max(0,fp[0]-old);self._sizes[name]=max(old,fp[0])
                 if self.new_bytes>self.MAX_SESSION_BYTES:raise ValueError('limite de 512 MB de prints novos atingido; captura suspensa')
                 for name,fp in sorted(changed.items(),key=lambda row:row[1][1],reverse=True):
-                    if previous.get(name)!=fp or fp[0]<=0:continue
+                    if previous.get(name)!=fp or fp[0]<=0 or time.monotonic()-last_change<.12:continue
                     if fp[0]>self.MAX_FILE_BYTES:raise ValueError('PNG da captura excede 32 MB')
                     path=self.folder/name
                     try:

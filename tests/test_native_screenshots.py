@@ -18,7 +18,7 @@ def png(path,size=(800,600),color=(90,100,110)):
 
 
 def source(tmp_path,trigger,**kwargs):
-    return NativeScreenshots(tmp_path,trigger,min_interval_s=0,timeout_s=kwargs.pop('timeout_s',.2),
+    return NativeScreenshots(tmp_path,trigger,min_interval_s=0,timeout_s=kwargs.pop('timeout_s',.5),
                              disk_usage=lambda p:SimpleNamespace(free=2**31),**kwargs)
 
 
@@ -154,3 +154,12 @@ def test_cancel_during_rate_limit_prevents_insert(tmp_path):
     def valid():count[0]+=1;return count[0]<3
     with pytest.raises(InputCancelled):s.grab(window(),valid)
     trigger.assert_not_called()
+
+
+def test_backlog_or_concurrent_screenshots_are_not_mistaken_for_current_frame(tmp_path):
+    def trigger(*a):
+        png(tmp_path/'current.png')
+        png(tmp_path/'backlog.png',color='red')
+    s=source(tmp_path,trigger)
+    with pytest.raises(ValueError,match='Mais de um PNG'):s.grab(window(),lambda:True)
+    assert s.frames==0 and s.recent_files==['backlog.png','current.png']

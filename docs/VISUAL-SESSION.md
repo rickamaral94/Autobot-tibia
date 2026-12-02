@@ -131,7 +131,7 @@ e os requisitos de perfil/observação continuam os mesmos; nenhuma rotina de ca
 
 A fonte preserva os arquivos do usuário. Há intervalo mínimo de 1 s, orçamento de
 512 MB de novos PNGs por sessão e reserva de 512 MB livres, com parada ao atingir
-os limites. Keep Backlog deve ser desativado para não multiplicar arquivos. Quadros
+os limites. Keep Backlog e capturas automáticas devem ser desativados para não misturar quadros. Uma rajada com vários PNGs novos é rejeitada, sem escolher arbitrariamente o mais recente. Quadros
 parciais, diretórios remotos/ausentes, ausência de PNG novo e dimensões erradas
 produzem mensagens no relatório e não autorizam movimentos.
 
