@@ -56,10 +56,12 @@ def test_all_original_command_kinds_reach_original_guarded_executor_without_payl
     backend.set_cancel_event(threading.Event());backend.frame=d.capture()
     snap=observation().snapshot(time.monotonic())
     for kind in Kind:
-        cmd=Command(kind,Priority.TRADE,'modulo_original','decisão original',payload={'item':'gold coin','count':37})
+        if kind==Kind.ATTACK:
+            snap=observation(creatures=[{'id':'monstro','is_player':False,'name':'Rato'}]).snapshot(time.monotonic())
+        cmd=Command(kind,Priority.TRADE,'modulo_original','decisão original',payload={'item':'gold coin','count':37,**({'ref':'monstro'} if kind==Kind.ATTACK else {})})
         backend.send(cmd,snap)
         legacy.send.assert_called_with(cmd,snap)
-        assert cmd.payload=={'item':'gold coin','count':37}
+        assert cmd.payload=={'item':'gold coin','count':37,**({'ref':'monstro'} if kind==Kind.ATTACK else {})}
     backend.client.ground.assert_not_called()
 
 
@@ -232,3 +234,35 @@ def test_full_service_stabilizes_reads_and_executes_original_heal(tmp_path):
         assert report['actions_sent']>=1
         assert sum(e['kind']=='observation' for e in report['events'])>=4
     finally:v.close()
+
+
+def test_parent_watchdog_cancels_each_physical_substep():
+    from autobot.visual.bridge import CancelSignals
+    parent,session,arbiter=(threading.Event() for _ in range(3))
+    legacy=Mock();backend=VisualBackend(FakeDesktop(),Mock(),legacy,session,Mock(),parent_cancel=parent)
+    backend.set_cancel_event(arbiter)
+    signal=legacy.set_cancel_event.call_args.args[0]
+    assert not signal.is_set()
+    parent.set()
+    assert signal.is_set() and signal.wait(.5)
+    with pytest.raises(InputCancelled):backend._check()
+
+
+def test_interrupted_visual_transaction_keeps_budget_and_blocks_parent(tmp_path):
+    parent=SimHarness().ctrl
+    b=parent.bundle;b.profile.safety.startup_delay_s=0
+    c=FakeClient();d=FakeDesktop()
+    v=VisualService(lambda:d,tmp_path,client_factory=lambda m:c)
+    def read(*args):
+        child=v._full.controller
+        child.ctx.bb.transaction={'description':'compra','reserved_cost':123}
+        child.ctx.bb.spent_session=123
+        v.stop()
+        return observation()
+    c.observe=read
+    v.start_session(b,parent.arbiter.backend,parent)
+    report,_=finish(v)
+    assert parent.ctx.bb.spent_session==123 and parent.ctx.bb.transaction_interrupted
+    assert parent.ctx.bb.transaction['reserved_cost']==123 and parent.pause_kind=='critico'
+    assert report['controller']['resiliencia']['transacao_interrompida']
+    v.close();parent.memory.close()

@@ -69,24 +69,40 @@ def capabilities(bundle, backend, snapshot=None):
     return rows
 
 
+
+class CancelSignals:
+    """Cancela cada gesto se sessão, árbitro OU runtime do painel parar."""
+    def __init__(self, *events): self.events = tuple(e for e in events if e is not None)
+    def is_set(self): return any(e.is_set() for e in self.events)
+    def wait(self, timeout):
+        deadline = time.monotonic()+timeout
+        while not self.is_set():
+            left = deadline-time.monotonic()
+            if left <= 0: return False
+            self.events[0].wait(min(left,.01))
+        return True
+
 class VisualBackend(InputBackend):
     name = 'autobot_com_visao_local'
 
-    def __init__(self, desktop, client, legacy, cancel, event, max_age=1.5):
+    def __init__(self, desktop, client, legacy, cancel, event, max_age=1.5, parent_cancel=None):
         self.desktop, self.client, self.legacy = desktop, client, legacy
         self.cancel, self.event, self.max_age = cancel, event, max_age
         self.frame = None
+        self.parent_cancel = parent_cancel
+        self.input_cancel = CancelSignals(cancel, parent_cancel)
 
     def set_cancel_event(self, event):
         super().set_cancel_event(event)
         # O executor original usa o MESMO cancelamento do árbitro da sessão visual.
         # Não é usado simultaneamente pelo controlador pausado do painel.
-        self.legacy.set_cancel_event(event)
+        self.input_cancel = CancelSignals(self.cancel, event, self.parent_cancel)
+        self.legacy.set_cancel_event(self.input_cancel)
 
     def supports(self, kind): return kind in VISUAL_KINDS or self.legacy.supports(kind)
 
     def _check(self):
-        if self.cancel.is_set() or self._cancel_event.is_set():
+        if self.input_cancel.is_set():
             raise InputCancelled('sessão visual cancelada')
 
     def is_target_focused(self):
@@ -111,6 +127,9 @@ class VisualBackend(InputBackend):
 
     def send(self, cmd, snapshot):
         self._check()
+        if cmd.kind == Kind.ATTACK:
+            entity = next((c for c in (snapshot.creatures.value or []) if c.ref == str(cmd.payload.get('ref'))), None)
+            if entity is None or entity.is_player: raise ValueError('alvo não é um monstro confirmado')
         base = self.frame
         if base is None: raise InputFocusLost('sem captura da sessão')
         if cmd.kind not in VISUAL_KINDS or self.legacy.supports(cmd.kind):
@@ -122,9 +141,6 @@ class VisualBackend(InputBackend):
             return
         fresh = self._fresh(base)
         identity = str(cmd.payload['ref']) if cmd.kind == Kind.ATTACK else str(cmd.payload['pos'])
-        if cmd.kind == Kind.ATTACK:
-            entity = next((c for c in (snapshot.creatures.value or []) if c.ref == identity), None)
-            if entity is None or entity.is_player: raise ValueError('alvo não é um monstro confirmado')
         self.event('grounding', command=cmd.to_dict())
         location = self.client.ground(image_payload(fresh.image), cmd.to_dict(), identity, snapshot.to_dict())
         self._check()
@@ -136,9 +152,9 @@ class VisualBackend(InputBackend):
         x, y = int(location.x*target.window['w']/1000), int(location.y*target.window['h']/1000)
         if cmd.kind == Kind.USE_AT:
             cfg = self.legacy.calib.input
-            self.desktop.use(target, x, y, self.cancel, cfg)
+            self.desktop.use(target, x, y, self.input_cancel, cfg)
         else:
-            self.desktop.click(target, x, y, self.cancel)
+            self.desktop.click(target, x, y, self.input_cancel)
         self.event('visual_input_sent', command=cmd.to_dict(), x=x, y=y, grounding=location.model_dump())
 
 
@@ -181,7 +197,8 @@ class FullSession:
             if not client.check().get('model_ready'): raise ValueError('Modelo local ausente; use Baixar modelo local.')
             source = SnapshotSource()
             backend = VisualBackend(desktop, client, self.legacy, cancel, event,
-                                    self.bundle.profile.safety.max_observation_age_s)
+                                    self.bundle.profile.safety.max_observation_age_s,
+                                    self.parent.arbiter._cancel if self.parent else None)
             scope = profile_scope(self.bundle, 'real_visual')
             memory_path = self.service.directory / 'memory.sqlite3'
             if self.parent and self.parent.memory.path is not None:
@@ -283,7 +300,8 @@ class FullSession:
                             self.parent.memory._revisions[category] = self.parent.memory.revision(category)+revision
                     critical = (ctrl.ctx.bb.transaction_interrupted or bool(ctrl.ctx.bb.transaction)
                                 or bool(ctrl.arbiter.pending_mutations()) or ctrl.pause_kind == 'critico'
-                                or ctrl.progress_guard.confirmed or ctrl.arbiter.latched_reason)
+                                or ctrl.progress_guard.confirmed or ctrl.arbiter.latched_reason
+                                or (ctrl.ctx.snap is not None and ctrl.ctx.snap.dead.known and ctrl.ctx.snap.dead.value))
                     if critical:
                         self.parent.ctx.bb.transaction = copy.deepcopy(ctrl.ctx.bb.transaction)
                         self.parent.ctx.bb.transaction_interrupted = True

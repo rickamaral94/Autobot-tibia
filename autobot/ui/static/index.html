@@ -399,7 +399,7 @@ function renderVisual(v){
   const setup=v.setup||{};
   const progress=setup.total?` · camada: ${Math.min(100,100*(setup.completed||0)/setup.total).toFixed(0)}%`:'';
   const count=v.mode==='autobot_full_controller'?`ações ${v.clicks||0}`:`cliques ${v.clicks||0}/${v.max_clicks||3}`;
-  if(v.note)$('#vStatus').textContent=`${v.state}: ${v.note} · ${count}`+progress;
+  if(v.note)$('#vStatus').textContent=`${v.state}: ${v.state==='countdown'?`Início em ${v.remaining_s}s. Use Alt+Tab para o Tibia.`:v.note} · ${count}`+progress;
   const caps=$('#vCapabilities');caps.replaceChildren();
   for(const row of v.capabilities||[]){const line=document.createElement('p');
     line.textContent=`${row.name}: ${row.ready?'habilitado no perfil':'pendente'}${row.reasons?.length?' — '+row.reasons.join('; '):''}`;
