@@ -36,7 +36,25 @@ def main():
         # Forçar a alternativa: comprovar API nativa e recorte na janela sintética.
         wgc=WindowDesktop('^Tibia - Autobot Visual Selftest$',require_character_title=True,
             capture_factory=lambda r:lambda:np.zeros((r.h,r.w,3),np.uint8),wgc_factory=WgcCapture)
-        wgc_frame=wgc.capture()
+        def wgc_with_window_pump():
+            # Como no produto: captura em worker; a janela alvo mantém seu loop ativo.
+            result=[];errors=[]
+            def work():
+                try:result.append(wgc.capture())
+                except Exception as exc:errors.append(exc)
+            worker=threading.Thread(target=work,daemon=True);worker.start()
+            deadline=time.monotonic()+8
+            while worker.is_alive() and time.monotonic()<deadline:
+                canvas.create_rectangle(5,5,15,15,fill='#405060',tags='pulse')
+                root.update();canvas.delete('pulse');time.sleep(.01)
+            assert not worker.is_alive(),'worker WGC não encerrou'
+            if errors:raise errors[0]
+            return result[0]
+        wgc_frame=wgc_with_window_pump()
+        # Uma segunda captura comprova liberação da primeira sessão nativa.
+        second=wgc_with_window_pump()
+        assert second.captured_at>wgc_frame.captured_at
+
         assert wgc.last_capture['selected']=='windows_graphics_capture',wgc.last_capture
         assert wgc_frame.image.shape==(600,800,3),wgc_frame.image.shape
         assert np.max(np.abs(wgc_frame.image[300,400].astype(int)-[0,144,80]))<=3,wgc_frame.image[300,400]
