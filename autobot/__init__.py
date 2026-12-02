@@ -1,1 +1,2 @@
-__version__ = "0.3.16"
+"""Autobot Albion: agente visual local para Albion Online."""
+__version__ = '1.0.0'

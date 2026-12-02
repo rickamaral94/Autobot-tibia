@@ -3,11 +3,11 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "autobot"
-version = "0.3.16"
-description = "Robô modular com simulador, máquina de estados e painel local"
+name = "autobot-albion"
+version = "1.0.0"
+description = "Agente visual local, atlas e planejamento para Albion Online"
 requires-python = ">=3.10"
-dependencies = ["pydantic>=2.5", "PyYAML>=6", "numpy>=1.24", "Pillow>=10"]
+dependencies = ["pydantic>=2.5", "numpy>=1.24", "Pillow>=10"]
 
 [project.optional-dependencies]
 real = ["mss>=9", "pynput>=1.7", "windows-capture==2.0.0; sys_platform == 'win32'"]
@@ -16,14 +16,14 @@ ui = ["playwright>=1.40"]
 build = ["pyinstaller>=6.0,<7"]
 
 [project.scripts]
-autobot = "autobot.__main__:main"
+autobot-albion = "autobot.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["autobot*"]
 
 [tool.setuptools.package-data]
 "autobot.ui" = ["static/*.html"]
-"autobot.knowledge" = ["data/*"]
+"autobot.knowledge" = ["data/*.json", "data/*.json.gz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -6,7 +6,7 @@ import threading
 import time
 import numpy as np
 
-from ..core.commands import InputCancelled, InputFocusLost
+from ..errors import InputCancelled, InputFocusLost
 
 _NATIVE_SLOT = threading.Lock()
 

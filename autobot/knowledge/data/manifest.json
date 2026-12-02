@@ -1,76 +1,63 @@
 {
-  "schema": 1,
-  "captured_at": "2026-12-01T10:37:09.919352+00:00",
-  "catalogue_sha256": "93ccc422160c566fd65e769cce7018fdc43947320ca08b51a0a239ee81a1a02d",
+  "revision": "d277a5cf8a76535f1dccadbf35b36350ae2665aa",
+  "source_date": "2026-11-26",
+  "compiled_at": "2026-12-02",
+  "server": "americas",
+  "counts": {
+    "items": 12255,
+    "zones": 1333,
+    "mobs": 5479,
+    "abilities": 9080,
+    "recipes": 9980,
+    "exits": 2605
+  },
   "sources": {
     "items": {
-      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/items.json",
-      "sha256": "7d4ccd6eb93a6a93867b3faa7236cd44b2533fa8d9f7849fb402bc0796b8f184",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
-    },
-    "creatures": {
-      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/creatures.json",
-      "sha256": "1724f2512f6410900584eb31239e225f7c0ea50a3219e6ab3a378597bd405183",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
-    },
-    "hunts": {
-      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/hunts.json",
-      "sha256": "cfb75af1ae0f00ca70d7aec7492264813f2a8f8d576f799564a4130bc7b7e4a0",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
-    },
-    "imbuements": {
-      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/imbuements.json",
-      "sha256": "503f30bb09c2543ea5da19cfe02662eeff55791209a0651856751cff4eb95a74",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
-    },
-    "proficiency": {
-      "url": "https://raw.githubusercontent.com/adamgalon/tibia-equipment-optimizer/a29fd487263159ad300c6ea6c0ee892860935e94/data/proficiency.json",
-      "sha256": "75fa122c865a8a493f085e2393ed75efed0066096a02b0620162888424b71708",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
-    },
-    "markers": {
-      "url": "https://raw.githubusercontent.com/tibiamaps/tibia-map-data/3cf5dff5791dee70fda70525b05cf928fe20bafd/data/markers.json",
-      "sha256": "127bb42a0b25dc50515ccd408eacd5be002480b0806cb8aec2ac087264aea59e",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
-    },
-    "bounds": {
-      "url": "https://raw.githubusercontent.com/tibiamaps/tibia-map-data/3cf5dff5791dee70fda70525b05cf928fe20bafd/data/bounds.json",
-      "sha256": "2217fc32695d1302b6864d078b86247a93aa0cf673a4d9f7740947221c6d4414",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+      "path": "items.json",
+      "sha256": "9b6346d1ed5cc9be2dde9af54cb47ade1d94dd9efeaafb099cdf38e5a185b956",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/items.json"
     },
     "names": {
-      "url": "https://tibiadata.bytewizards.de/api/v1/items/list",
-      "sha256": "d9fb6cd8502c4798b77e81793d5593574e4ccd65ef6939ee1abeefb3a87c8981",
-      "captured_at": "2026-12-01T10:37:09.919352+00:00"
+      "path": "formatted/items.json",
+      "sha256": "06f2b8845f2a72683feb5c7c7229a2c7a6a57eefa71ba7af80d3a4d9b320fdcb",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/formatted/items.json"
+    },
+    "locations": {
+      "path": "formatted/world.json",
+      "sha256": "bcca8d2ce89398bdeb312c8ac27cbaf52523e66f94c63dcf31ae23a0a51ce1a9",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/formatted/world.json"
+    },
+    "world": {
+      "path": "cluster/world.json",
+      "sha256": "6dbe961ef205e502c00a285bf78c213357d351cd32e1d5f0ca01c2f5b48602ff",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/cluster/world.json"
+    },
+    "rules": {
+      "path": "worldsettings.json",
+      "sha256": "3063ccbe9bd80388bcf21a528dfd3aeb7f4c6e9ed9dd739a2a229473b125c82a",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/worldsettings.json"
+    },
+    "mobs": {
+      "path": "mobs.json",
+      "sha256": "3b55d36459f782fecd0b8f8da72c897c6b634ce9aac9ecaf29646da38811f2ea",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/mobs.json"
+    },
+    "resources": {
+      "path": "resources.json",
+      "sha256": "315a2e42f05264c550237c62fe3107940b8f0459f2e3f6aff0ee3766111be688",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/resources.json"
+    },
+    "abilities": {
+      "path": "spells.json",
+      "sha256": "0ca66d6feb5bf8bee9adfb7b032998e4b1a868d1b1c5f4c3f3a62d5fb229a0ca",
+      "url": "https://github.com/ao-data/ao-bin-dumps/blob/d277a5cf8a76535f1dccadbf35b36350ae2665aa/spells.json"
     }
   },
-  "map_commit": "3cf5dff5791dee70fda70525b05cf928fe20bafd",
-  "equipment_commit": "a29fd487263159ad300c6ea6c0ee892860935e94",
-  "map_files": {
-    "floor-00-map.png": "10934cd528444603cb53f836225056e479ebb2370df4698aec82248e9507c4e5",
-    "floor-01-map.png": "ac82131c73bd0c4a5a29dfc0bc5abc2e70a5b833e5e59fc7e0ce7b937be89bc1",
-    "floor-02-map.png": "d23b691d9036b0444ed8428232809beec17e652206d449221cf1ee9b4365bfa7",
-    "floor-03-map.png": "1e37452e83b0c116967dc4a9ca8786a2c0f681b2beb3b5000e42d9ffb29cdff7",
-    "floor-04-map.png": "96fbaff6b7863cd3b43296dfc66ca2c98d7c57580194dd9e7a04338c245f0e88",
-    "floor-05-map.png": "ca9855a7b55bb15ddf7c11bbe42a1914b629266ff72f033c0a237a11180ffedc",
-    "floor-06-map.png": "273b52f57f3ad706271d4276d5e85a4240a70c41cdae87d1d28d59fcc0e57f71",
-    "floor-07-map.png": "ed8ad7f9778d222ae2132b0b3db9772c6f4561c812f3cdb971419b20d08401de",
-    "floor-08-map.png": "602505c15fede59a7882568ecc311e579bfe4bf7821165524068ec03e554fc93",
-    "floor-09-map.png": "b6a77eab269d31c81cf21ca765aec092ada8499ea6fa9b4f083ebc13ce7d637d",
-    "floor-10-map.png": "b4b4a4ec5456b2f4ec489e7f323d568d821f3b517e8a45d462007ecc4c829660",
-    "floor-11-map.png": "c2bfa6b30f0446fff7c6b8f94e407a83983754614a547e14ceb82799bc8d0d3f",
-    "floor-12-map.png": "6e18ff8cac3ddb7066d2b295f271f0b9f70f6b377f11cdd84d31d7349ac5ce0c",
-    "floor-13-map.png": "2793a29f61f4555360beaa9fe2b7b91e75890756157f108171cd8c47aab7594f",
-    "floor-14-map.png": "a425ed14e2f926bdd636132537da2432f0aca022554557d2a7febfd77a8f7e5d",
-    "floor-15-map.png": "ea313cfff08d91836f50392cd22d8aa07147d7b9a622b013ba00ce4d1e68781d"
+  "dataset_sha256": {
+    "abilities.json.gz": "bed207ab89c4eedb16774e00a3e9d2eed29019990041f0b1feb96c4f7e3d0385",
+    "items.json.gz": "b7b30c299848acd0579078089089d5caf40692020849c3e0946ba793e06ad1a6",
+    "mobs.json.gz": "c8ae4a694b8011daf35296e969b330e16cb785b1cbccaa1070aa4dfec8fc2a6e",
+    "zones.json.gz": "b0d393650b06f5ce739e5e7355e38751aee43259075d9f44cd6713939e8b425c"
   },
-  "counts": {
-    "item_index": 6526,
-    "equipment": 1658,
-    "creatures": 1784,
-    "hunts": 444,
-    "potions": 29,
-    "markers": 6468,
-    "floors": 16
-  }
+  "notice": "Metadados factuais do cliente, direitos do jogo de Sandbox Interactive. Sem imagens, descrições ou código do cliente. Recursos e posições são referência de template; não representam estado ao vivo. Conexões dinâmicas não são rotas permanentes."
 }

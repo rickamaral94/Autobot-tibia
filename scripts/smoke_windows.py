@@ -1,70 +1,38 @@
-"""Executa o pacote Windows, confere persistência e abre/fecha a janela gráfica."""
+from pathlib import Path
 import argparse
+import ctypes
+from ctypes import wintypes
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
 
-
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("executable", type=Path)
-    parser.add_argument("--data-dir", type=Path, required=True)
-    args = parser.parse_args()
-    executable = args.executable.resolve()
-    args.data_dir.mkdir(parents=True, exist_ok=True)
-    # os.environ é case-insensitive no Windows; dict comum não preserva isso.
-    runtime_env = {key.upper(): value for key, value in os.environ.items()}
-    runtime_env["PATH"] = str(Path(runtime_env.get("SYSTEMROOT", runtime_env.get("WINDIR", r"C:\Windows"))) / "System32")
-    for name in ("PYTHONPATH", "PYTHONHOME", "TCL_LIBRARY", "TK_LIBRARY"):
-        runtime_env.pop(name, None)
+    p=argparse.ArgumentParser();p.add_argument('executable',type=Path);p.add_argument('--data-dir',type=Path,required=True);a=p.parse_args();exe=a.executable.resolve();a.data_dir.mkdir(parents=True,exist_ok=True)
+    env={k.upper():v for k,v in os.environ.items()};env['PATH']=str(Path(env.get('SYSTEMROOT',r'C:\Windows'))/'System32')
+    for k in ('PYTHONPATH','PYTHONHOME','TCL_LIBRARY','TK_LIBRARY'):env.pop(k,None)
     for n in range(2):
-        report = args.data_dir.parent / f"frozen-report-{n}.json"
-        process = subprocess.run([str(executable), "--self-test", "--data-dir", str(args.data_dir),
-            "--report", str(report)], timeout=120, env=runtime_env, cwd=args.data_dir)
-        result = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
-        print(json.dumps(result, ensure_ascii=True), flush=True)
-        assert process.returncode == 0 and result.get("passed") and result.get("frozen"), result
-        sentinel = args.data_dir / "profiles" / "characters" / "user-sentinel.yaml"
-        if n == 0:
-            sentinel.write_text("# perfil do usuario preservado\n", encoding="utf-8")
-        else:
-            assert sentinel.read_text(encoding="utf-8") == "# perfil do usuario preservado\n"
-    # O subsistema PE deve ser GUI: o executável não depende de console.
+        report=a.data_dir/f'check-{n}.json';result=subprocess.run([str(exe),'--self-test','--data-dir',str(a.data_dir),'--report',str(report)],env=env,cwd=a.data_dir,timeout=120)
+        data=json.loads(report.read_text(encoding='utf-8'));assert result.returncode==0 and data['passed'] and data['frozen'] and data['physical_inputs']==0,data
+        if n==0:
+            cfg=a.data_dir/'settings.json';s=json.loads(cfg.read_text());s['home']='Swamp Cross';cfg.write_text(json.dumps(s),encoding='utf-8');(a.data_dir/'user-sentinel.txt').write_text('preservar',encoding='utf-8')
+        else:assert json.loads((a.data_dir/'settings.json').read_text())['home']=='Swamp Cross' and (a.data_dir/'user-sentinel.txt').read_text()=='preservar'
+        print(json.dumps(data),flush=True)
     import pefile
-    pe = pefile.PE(str(executable))
-    assert pe.OPTIONAL_HEADER.Subsystem == 2
-    pe.close()
-    # Verifica criação e fechamento normal da janela Tk, sem clicar no jogo ou no painel.
-    import ctypes
-    from ctypes import wintypes
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
-    user32.FindWindowW.restype = wintypes.HWND
-    process = subprocess.Popen([str(executable), "--data-dir", str(args.data_dir)], env=runtime_env, cwd=args.data_dir)
+    pe=pefile.PE(str(exe));assert pe.OPTIONAL_HEADER.Subsystem==2;pe.close()
+    u=ctypes.WinDLL('user32',use_last_error=True);u.FindWindowW.argtypes=[wintypes.LPCWSTR,wintypes.LPCWSTR];u.FindWindowW.restype=wintypes.HWND
+    proc=subprocess.Popen([str(exe),'--data-dir',str(a.data_dir)],env=env,cwd=a.data_dir)
     try:
-        deadline, window = time.monotonic() + 60, None
-        while time.monotonic() < deadline and process.poll() is None:
-            window = user32.FindWindowW(None, "Autobot — Windows")
-            if window:
-                break
+        deadline=time.monotonic()+60;hwnd=None
+        while proc.poll() is None and time.monotonic()<deadline:
+            hwnd=u.FindWindowW(None,'Autobot Albion — Windows')
+            if hwnd:break
             time.sleep(.2)
-        assert window, "janela gráfica não abriu"
-        user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
-        assert user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
-        assert process.wait(timeout=30) == 0
+        assert hwnd,'janela do inicializador não abriu'
+        u.PostMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM];u.PostMessageW(hwnd,0x0010,0,0);assert proc.wait(timeout=30)==0
     finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait(timeout=10)
-    print(json.dumps({"windows_gui": "passed", "self_test_runs": 2, "profiles_preserved": True,
-        "sha256": hashlib.sha256(executable.read_bytes()).hexdigest()}), flush=True)
-
-
-if __name__ == "__main__":
-    if sys.platform != "win32":
-        raise SystemExit("Este teste exige Windows.")
-    main()
+        if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+    print(json.dumps({'windows_gui':'passed','settings_preserved':True,'sha256':hashlib.sha256(exe.read_bytes()).hexdigest()}),flush=True)
+if __name__=='__main__':main()
