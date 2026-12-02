@@ -162,7 +162,7 @@ class OllamaClient:
                     'Classify its PICTURE: mount=horse/saddle, possibly a red arrow; weapon=sword/hammer; boots=shoe; potion=bottle; food=cutlery; lightning=bolt. '
                     'Copy its small key_label only if readable, else null. This is visual identification, not a recommendation. '
                     'Return icon, key_label, confidence. Unknown if uncertain.',MountControlCheck,'verify_mount_control',cancel)
-                return control.icon=='mount' and control.key_label is not None and control.confidence>=.95,plan,'controle de montaria não confirmado'
+                return control.icon=='mount' and control.key_label is not None and control.confidence>=.9,plan,'controle de montaria não confirmado'
             check=self._generate([detail_for(original,plan)],
                 'Classify ONLY the object directly behind the TINY MAGENTA DOT at the center of this enlarged screenshot crop. '
                 'An animal carrying a rider or cargo is mount, never resource. Player bodies, armor and bags are player or mount, never wood. '

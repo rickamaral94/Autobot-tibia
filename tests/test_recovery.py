@@ -41,7 +41,7 @@ def test_reported_mount_misclassified_as_wood_is_rejected_then_ground_is_chosen(
 
 def test_mounted_worker_locates_and_verifies_dismount_control_before_gathering():
     c=OllamaClient();state=facts();state['mounted']=True
-    calls=mock_replies(c,[scene_data(),state,plan_data(action='mount',click_x=87,click_y=680,box_left=60,box_top=500,box_width=90,box_height=250),{'icon':'mount','key_label':'A','confidence':.99}])
+    calls=mock_replies(c,[scene_data(),state,plan_data(action='mount',click_x=87,click_y=680,box_left=60,box_top=500,box_width=90,box_height=250),{'icon':'mount','key_label':'A','confidence':.9}])
     d=c.decide(image_payload(frame().image),Settings(activity='mixed'),{},[])
     assert d.action=='mount' and d.target=='ui' and d.target_verified and d.mounted is True
     assert calls[2]['format']['title']=='MountPlan' and abs(d.x-278)<=2 and abs(d.y-949)<=2
@@ -122,7 +122,7 @@ def test_invalid_mount_crop_geometry_is_replanned_without_sending_an_input():
     c=OllamaClient();state=facts();state['mounted']=True
     invalid=plan_data(action='mount',click_x=950,click_y=950,box_left=950,box_top=950,box_width=100,box_height=100)
     valid=plan_data(action='mount',click_x=87,click_y=680,box_left=60,box_top=500,box_width=90,box_height=250)
-    calls=mock_replies(c,[scene_data(),state,invalid,valid,{'icon':'mount','key_label':'A','confidence':.99}])
+    calls=mock_replies(c,[scene_data(),state,invalid,valid,{'icon':'mount','key_label':'A','confidence':.9}])
     d=c.decide(image_payload(frame().image),Settings(activity='mixed'),{},[])
     assert d.action=='mount' and len(calls)==5
     assert c.last_trace[2]['rejection'] and d.target_verified
