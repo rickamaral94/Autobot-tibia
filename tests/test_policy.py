@@ -73,3 +73,12 @@ def test_corrupted_mutation_record_never_resumes_silently(tmp_path):
     p=tmp_path/'operation.json';p.write_text('bad',encoding='utf-8');j=MutationJournal(p)
     assert j.pending and j.pending['action']=='unknown'
     with pytest.raises(ValueError):j.begin(decision())
+
+def test_default_bank_policy_uses_real_raw_material_classification_and_protects_gear(knowledge):
+    p=Policy(Settings(activity='bank'),knowledge)
+    common=dict(action='deposit',target='ui',panel='bank',item_count=20,destination_item_count=10,destination_box=Rect(x=650,y=450,w=100,h=100))
+    assert knowledge.by_id['T3_WOOD']['category']=='crafting'
+    for ident in ['T3_WOOD','T3_ORE','T3_HIDE','T3_FIBER','T3_ROCK']:
+        assert p.check(decision(item_id=ident,**common),frame(),frame(),100) is None
+    for ident in ['T4_WOOD','T3_BAG','T3_MAIN_SWORD']:
+        assert p.check(decision(item_id=ident,**common),frame(),frame(),100)
