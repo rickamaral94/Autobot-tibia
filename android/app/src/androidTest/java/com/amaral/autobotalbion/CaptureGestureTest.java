@@ -10,12 +10,13 @@ import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public final class CaptureGestureTest {
     @Test public void realCaptureOcrGestureAndObservedResult() throws Exception {
+        Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
         context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         long until=SystemClock.elapsedRealtime()+20000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
         assertNotNull("accessibility service",AlbionAccessibilityService.connected);
         UiObject2 start=device.wait(Until.findObject(By.text("Testar captura e toque")),10000);assertNotNull(start);start.click();
-        device.wait(Until.hasObject(By.pkg("com.android.systemui")),10000);
+        device.wait(Until.findObject(By.res("android","button1")),10000);
         UiObject2 choice=device.findObject(By.clazz("android.widget.Spinner"));if(choice==null)choice=device.findObject(By.text(java.util.regex.Pattern.compile("(?i).*single app.*")));if(choice!=null){choice.click();UiObject2 entire=device.wait(Until.findObject(By.textContains("Entire screen")),3000);if(entire!=null)entire.click();}
         UiObject2 full=device.findObject(By.text("Entire screen"));if(full!=null)full.click();
         UiObject2 allow=device.findObject(By.res("android","button1"));if(allow==null)allow=device.findObject(By.textContains("Start now"));
