@@ -79,3 +79,7 @@ python scripts/update_knowledge.py --source-dir /tmp/albion-source
 Os arquivos fonte devem pertencer à revisão fixada no script. As referências de recursos descrevem templates, não respawn ao vivo. O planejador não converte a posição do atlas diretamente em um clique: o destino ainda precisa ser identificado no quadro atual.
 
 [Arquitetura e limites](docs/ARQUITETURA.md) · [Windows](docs/WINDOWS.txt) · [Validação](docs/VALIDACAO.md)
+
+## Android
+
+A base nativa Android está em [android/](android/README.md). A versão 0.1.0 implementa captura autorizada, OCR local, plano de prioridades e teste de gesto com retorno visual no próprio aplicativo. Coleta/caça/navegação/venda no Albion móvel ainda não estão habilitadas; o teste sintético não certifica autonomia em jogo.

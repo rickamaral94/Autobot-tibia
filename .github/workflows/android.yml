@@ -1,0 +1,102 @@
+name: Android foundation
+on:
+  push:
+    paths: ['android/**', 'scripts/android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', 'scripts/android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with: { packages: platform-tools, log-accepted-android-sdk-licenses: false }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Install SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Unit tests, lint and APK builds
+        run: gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Verify packaged catalogue
+        run: |
+          python3 - <<'PYCODE'
+          import json, zipfile
+          with zipfile.ZipFile('android/app/build/outputs/apk/release/app-release-unsigned.apk') as apk:
+              catalogue = json.loads(apk.read('assets/catalog.json'))
+              assert len(catalogue['items']) > 10000
+              assert len(catalogue['zones']) > 1000
+          PYCODE
+      - name: Stage unsigned APK and signing verifier
+        run: |
+          mkdir -p android-package
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk android-package/AutobotAlbion-Android-0.1.0-unsigned.apk
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" android-package/apksigner.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AlbionAndroid-unsigned
+          path: android-package/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AlbionAndroid-device-tests
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AlbionAndroid-build-checks
+          path: |
+            android/app/build/reports/
+            android/app/build/test-results/
+  device-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/download-artifact@v4
+        with: { name: AlbionAndroid-device-tests, path: device-test-apks }
+      - name: Enable KVM
+        run: sudo chmod 666 /dev/kvm
+      - name: Real emulator capture and gesture test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            adb install -r device-test-apks/debug/app-debug.apk
+            adb install -r device-test-apks/androidTest/debug/app-debug-androidTest.apk
+            adb shell pm grant com.amaral.autobotalbion android.permission.POST_NOTIFICATIONS
+            adb shell am instrument -w com.amaral.autobotalbion.test/androidx.test.runner.AndroidJUnitRunner | tee android-device-test.log
+            adb logcat -d > android-logcat.txt
+            adb shell dumpsys accessibility > android-accessibility.txt
+            adb exec-out screencap -p > android-test-screen.png
+            adb exec-out run-as com.amaral.autobotalbion cat cache/Albion-Android-relatorio.zip > android-test-report.zip
+            python3 -c "import zipfile; p='android-test-report.zip'; print(zipfile.ZipFile(p).read('report.json').decode() if zipfile.is_zipfile(p) else 'No session report before initialization')"
+            grep -q 'OK (1 test)' android-device-test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AlbionAndroid-device-checks
+          path: |
+            android-device-test.log
+            android-logcat.txt
+            android-accessibility.txt
+            android-test-screen.png
+            android-test-report.zip
