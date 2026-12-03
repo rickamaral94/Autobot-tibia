@@ -18,7 +18,9 @@ Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_V
 
 ## Aparelho de referência
 
-Galaxy Z Fold8. Captura e relatório registram as dimensões efetivas do quadro. Ao abrir/fechar o aparelho ou girar a tela, o redimensionamento invalida decisões anteriores. A validação em emulador não certifica as duas telas do Fold nem o cliente real do Albion.
+AYN Odin 2 Portal Pro, sem root, com foco no Albion Américas e controles por toque. O perfil de compatibilidade inicial testa Android 13 (API 33), 1920×1080 em paisagem. A geometria efetiva vem da captura e do relatório; não há coordenadas fixas presumidas para o jogo. O Android 15 (API 35) permanece como cobertura adicional.
+
+A CI emula versões e dimensões, não o Snapdragon/Adreno nem o hardware real do Odin. Instalação, permissões, captura do Albion e seus controles ainda precisam ser verificados no portátil. O procedimento está em [ODIN2-PORTAL.md](ODIN2-PORTAL.md).
 
 ## Uso
 
