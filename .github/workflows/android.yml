@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 jobs:
   build:
@@ -83,8 +83,6 @@ jobs:
             adb install -r device-test-apks/debug/app-debug.apk
             adb install -r device-test-apks/androidTest/debug/app-debug-androidTest.apk
             adb shell pm grant com.amaral.autobotalbion android.permission.POST_NOTIFICATIONS
-            adb shell settings put secure enabled_accessibility_services com.amaral.autobotalbion/.AlbionAccessibilityService
-            adb shell settings put secure accessibility_enabled 1
             adb shell am instrument -w com.amaral.autobotalbion.test/androidx.test.runner.AndroidJUnitRunner | tee android-device-test.log
             adb logcat -d > android-logcat.txt
             adb shell dumpsys accessibility > android-accessibility.txt

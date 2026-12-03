@@ -23,12 +23,16 @@ public final class CaptureGestureTest {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
         KnowledgeStore bundled=new KnowledgeStore(context);assertTrue("bundled catalogue",bundled.itemCount>10000 && bundled.zoneCount>1000);
         context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        // Launch first so instrumentation's force-stop does not leave a stale binding.
-        shell(automation,"settings put secure enabled_accessibility_services ''");
-        SystemClock.sleep(1000);
-        shell(automation,"settings put secure enabled_accessibility_services com.amaral.autobotalbion/.AlbionAccessibilityService");
-        shell(automation,"settings put secure accessibility_enabled 1");
-        long until=SystemClock.elapsedRealtime()+30000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
+        // Only enable after instrumentation has launched the target package.
+        // A previous framework binding may need one explicit rebind on cold boot.
+        long until;
+        for(int attempt=0;attempt<2 && AlbionAccessibilityService.connected==null;attempt++){
+            shell(automation,"settings put secure enabled_accessibility_services ''");
+            SystemClock.sleep(1000);
+            shell(automation,"settings put secure enabled_accessibility_services com.amaral.autobotalbion/.AlbionAccessibilityService");
+            shell(automation,"settings put secure accessibility_enabled 1");
+            until=SystemClock.elapsedRealtime()+15000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
+        }
         if(AlbionAccessibilityService.connected==null){System.out.println(shell(automation,"dumpsys accessibility"));System.out.println(shell(automation,"logcat -d -t 120 -s AndroidRuntime AccessibilityManagerService"));}
         assertNotNull("accessibility service",AlbionAccessibilityService.connected);
         context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
