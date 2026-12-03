@@ -16,8 +16,38 @@ public final class FrameAnalyzer implements AutoCloseable {
     public FrameAnalyzer(android.content.Context context) throws java.io.IOException,JSONException { knowledge=new KnowledgeStore(context);recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS); }
     private final AtomicBoolean busy=new AtomicBoolean();
     private long lastFrameSave=0;
-    private boolean testSent=false,testPending=false,testConfirmed=false;
+    private volatile boolean testSent=false,testPending=false,testConfirmed=false;
+    private volatile DiagnosticTarget target;
+    private static final class DiagnosticTarget {
+        final Rect box;final int width,height;final int[] pixels;final long token,created;final int epoch;
+        DiagnosticTarget(Bitmap bitmap,Rect bounds,long token,int epoch){
+            box=new Rect(bounds);box.inset(-4,-4);box.intersect(0,0,bitmap.getWidth(),bitmap.getHeight());
+            width=bitmap.getWidth();height=bitmap.getHeight();this.token=token;this.epoch=epoch;created=SystemClock.elapsedRealtime();
+            pixels=new int[box.width()*box.height()];bitmap.getPixels(pixels,0,box.width(),box.left,box.top,box.width(),box.height());
+        }
+        boolean matches(Bitmap bitmap){
+            if(bitmap.getWidth()!=width || bitmap.getHeight()!=height)return false;
+            int[] actual=new int[pixels.length];bitmap.getPixels(actual,0,box.width(),box.left,box.top,box.width(),box.height());
+            return PixelMatch.same(pixels,actual);
+        }
+    }
+    // OCR locates the diagnostic target. A later captured frame must still contain
+    // its pixels before the existing 1500 ms gesture guard can authorize a touch.
+    private boolean revalidateTarget(Bitmap bitmap,long captured,long token,int epoch){
+        DiagnosticTarget pending=target;Session s=Session.INSTANCE;
+        if(pending==null)return false;
+        target=null;
+        if(!s.active || !s.diagnostic || pending.token!=token || pending.epoch!=epoch || token!=s.token || epoch!=s.epoch || SystemClock.elapsedRealtime()-pending.created>5000)return false;
+        if(!pending.matches(bitmap)){s.report.event("target_changed","Alvo mudou entre o OCR e o quadro atual; reconhecer novamente.");return false;}
+        AlbionAccessibilityService control=AlbionAccessibilityService.connected;if(control==null || testSent || testPending)return false;
+        testPending=true;s.report.event("target_revalidated","Alvo do diagnóstico confirmado em um quadro posterior; gesto ainda sujeito aos controles de sessão, janela e idade.");
+        control.tap(pending.box.exactCenterX(),pending.box.exactCenterY(),bitmap.getWidth(),bitmap.getHeight(),captured,token,epoch,accepted->{
+            testPending=false;if(s.active && token==s.token){testSent=accepted;if(!accepted)s.update("Renovando evidência","Gesto não foi enviado; aguardar um quadro novo.");}
+        },()->s.report.event("gesture_completed","Sistema concluiu o gesto; confirmar na imagem."));
+        bitmap.recycle();return true;
+    }
     public boolean accept(Bitmap bitmap,long captured,long token,int epoch){
+        if(revalidateTarget(bitmap,captured,token,epoch))return true;
         if(!busy.compareAndSet(false,true))return false;
         Session s=Session.INSTANCE;
         if(black(bitmap)){s.update("Captura preta","O conteúdo não está disponível nesta captura. Nenhum gesto será enviado.");finish(bitmap);return true;}
@@ -31,16 +61,18 @@ public final class FrameAnalyzer implements AutoCloseable {
             Double health=Evidence.labeledHealth(raw),load=Evidence.labeledPercent(raw,"carga|peso|load|weight");
             DecisionEngine.Plan plan=s.engine.decide(new DecisionEngine.State(health,load,null,false,false,false,false,false));
             try{s.report.observation(new JSONObject().put("health",health==null?JSONObject.NULL:health).put("load",load==null?JSONObject.NULL:load)
-                .put("zone",knowledge.zone(raw)==null?JSONObject.NULL:knowledge.zone(raw)).put("catalogue_items",knowledge.itemCount).put("catalogue_zones",knowledge.zoneCount).put("goal",plan.goal().name()).put("reason",plan.reason()).put("ocr",raw.substring(0,Math.min(3000,raw.length()))).put("frame_epoch",epoch).put("ocr_ms",SystemClock.elapsedRealtime()-captured));}catch(JSONException e){s.report.event("json_error",e.toString());}
+                .put("zone",knowledge.zone(raw)==null?JSONObject.NULL:knowledge.zone(raw)).put("catalogue_items",knowledge.itemCount).put("catalogue_zones",knowledge.zoneCount).put("goal",plan.goal().name()).put("reason",plan.reason()).put("ocr",raw.substring(0,Math.min(3000,raw.length()))).put("frame_epoch",epoch).put("ocr_ms",SystemClock.elapsedRealtime()-captured).put("capture_width",bitmap.getWidth()).put("capture_height",bitmap.getHeight()));}catch(JSONException e){s.report.event("json_error",e.toString());}
             if(SystemClock.elapsedRealtime()-lastFrameSave>10000 || s.frames==1){s.report.frame(bitmap);lastFrameSave=SystemClock.elapsedRealtime();}
             if(s.diagnostic){
                 if(normal.contains("toque confirmado") && testSent && !testConfirmed){testConfirmed=true;s.confirmed++;s.report.event("test_result","Toque confirmado por OCR de um quadro posterior.");s.update("Teste confirmado","Captura → OCR → gesto → resultado observado. Isto não valida o Albion.");s.report.frame(bitmap);return;}
                 if(!testSent && !testPending){
                     for(Text.TextBlock block:text.getTextBlocks())for(Text.Line line:block.getLines()){
                         if(Evidence.normal(line.getText()).equals("alvo de teste")){
-                            Rect box=line.getBoundingBox();AlbionAccessibilityService control=AlbionAccessibilityService.connected;
-                            if(box!=null && control!=null){testPending=true;s.update("Testando gesto","Alvo identificado por OCR; aguardando retorno visual.");
-                                control.tap(box.exactCenterX(),box.exactCenterY(),bitmap.getWidth(),bitmap.getHeight(),captured,token,epoch,accepted->{testPending=false;if(s.active && token==s.token){testSent=accepted;if(!accepted)s.update("Renovando evidência","Gesto não foi enviado; aguardar um quadro novo.");}},()->s.report.event("gesture_completed","Sistema concluiu o gesto; confirmar na imagem."));}
+                            Rect box=line.getBoundingBox();
+                            if(box!=null && box.width()>0 && box.height()>0 && box.left>=0 && box.top>=0 && box.right<=bitmap.getWidth() && box.bottom<=bitmap.getHeight() && (long)box.width()*box.height()<262144){
+                                target=new DiagnosticTarget(bitmap,box,token,epoch);
+                                s.update("Validando alvo atual","OCR concluiu; confirmar o alvo em um quadro novo antes de tocar.");
+                            }
                         }
                     }
                 }

@@ -16,6 +16,10 @@ Base nativa sem root para validar captura, OCR local e o caminho de gestos. O ap
 
 Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_VALIDATED` permanece false; o aplicativo não envia toques ao Albion nesta primeira base. O próximo marco é obter capturas reais do cliente Android para implementar e validar controles, inventário e alvos específicos. Layout e ações do Windows não certificam a interface móvel.
 
+## Aparelho de referência
+
+Galaxy Z Fold8. Captura e relatório registram as dimensões efetivas do quadro. Ao abrir/fechar o aparelho ou girar a tela, o redimensionamento invalida decisões anteriores. A validação em emulador não certifica as duas telas do Fold nem o cliente real do Albion.
+
 ## Uso
 
 1. Instalar o APK assinado e abrir Autobot Albion.
@@ -24,7 +28,7 @@ Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_V
 4. Usar **Observar Albion e planejar** com o cliente instalado e o personagem conectado. O botão pode abrir o jogo; não faz login. Essa etapa coleta evidência e propõe objetivo, ainda sem executar o jogo.
 5. Parar pela notificação, botão flutuante ou painel. **Exportar relatório** abre o compartilhamento de um ZIP local.
 
-Nenhuma imagem ou texto é enviado automaticamente. A permissão de internet é removida do manifesto mesclado. Captura preta/protegida não é contornada. Mudança de aplicativo, geometria, cancelamento ou quadro antigo bloqueiam gestos. O botão Parar impede novas entradas; um gesto em curso tem duração limitada.
+Nenhuma imagem ou texto é enviado automaticamente. A permissão de internet é removida do manifesto mesclado. Captura preta/protegida não é contornada. Mudança de aplicativo, geometria, cancelamento ou quadro antigo bloqueiam gestos. O teste localiza o alvo com OCR e exige que a região ainda corresponda em um quadro posterior; o limite de 1,5 segundo para o gesto continua ativo. O botão Parar impede novas entradas; um gesto em curso tem duração limitada.
 
 ## Construção e assinatura
 
