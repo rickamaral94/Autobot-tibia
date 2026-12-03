@@ -31,7 +31,10 @@ public final class CaptureGestureTest {
         long until=SystemClock.elapsedRealtime()+30000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
         if(AlbionAccessibilityService.connected==null){System.out.println(shell(automation,"dumpsys accessibility"));System.out.println(shell(automation,"logcat -d -t 120 -s AndroidRuntime AccessibilityManagerService"));}
         assertNotNull("accessibility service",AlbionAccessibilityService.connected);
-        UiObject2 start=device.wait(Until.findObject(By.text("Testar captura e toque")),10000);assertNotNull(start);start.click();
+        context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        device.wait(Until.hasObject(By.pkg(context.getPackageName()).depth(0)),10000);
+        new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().text("Testar captura e toque"));
+        UiObject2 start=device.wait(Until.findObject(By.text("Testar captura e toque")),10000);assertNotNull("diagnostic start button",start);start.click();
         device.wait(Until.findObject(By.res("android","button1")),10000);
         UiObject2 choice=device.findObject(By.clazz("android.widget.Spinner"));if(choice==null)choice=device.findObject(By.text(java.util.regex.Pattern.compile("(?i).*single app.*")));if(choice!=null){choice.click();UiObject2 entire=device.wait(Until.findObject(By.textContains("Entire screen")),3000);if(entire!=null)entire.click();}
         // Selection replaces the consent dialog nodes. Re-query before each attempt.

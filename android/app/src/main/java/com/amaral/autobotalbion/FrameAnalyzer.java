@@ -17,6 +17,7 @@ public final class FrameAnalyzer implements AutoCloseable {
     private final AtomicBoolean busy=new AtomicBoolean();
     private long lastFrameSave=0;
     private volatile boolean testSent=false,testPending=false,testConfirmed=false;
+    private volatile long testSentAt=Long.MAX_VALUE;
     private volatile DiagnosticTarget target;
     private static final class DiagnosticTarget {
         final Rect box;final int width,height;final int[] pixels;final long token,created;final int epoch;
@@ -42,7 +43,7 @@ public final class FrameAnalyzer implements AutoCloseable {
         AlbionAccessibilityService control=AlbionAccessibilityService.connected;if(control==null || testSent || testPending)return false;
         testPending=true;s.report.event("target_revalidated","Alvo do diagnóstico confirmado em um quadro posterior; gesto ainda sujeito aos controles de sessão, janela e idade.");
         control.tap(pending.box.exactCenterX(),pending.box.exactCenterY(),bitmap.getWidth(),bitmap.getHeight(),captured,token,epoch,accepted->{
-            testPending=false;if(s.active && token==s.token){testSent=accepted;if(!accepted)s.update("Renovando evidência","Gesto não foi enviado; aguardar um quadro novo.");}
+            testPending=false;if(s.active && token==s.token){if(accepted){testSentAt=SystemClock.elapsedRealtime();testSent=true;s.update("Conferindo resultado","Toque enviado; aguardando confirmação visual em um novo quadro.");}else s.update("Renovando evidência","Gesto não foi enviado; aguardar um quadro novo.");}
         },()->s.report.event("gesture_completed","Sistema concluiu o gesto; confirmar na imagem."));
         bitmap.recycle();return true;
     }
@@ -57,14 +58,14 @@ public final class FrameAnalyzer implements AutoCloseable {
         recognition.addOnSuccessListener(text->{
             if(!s.active || token!=s.token || epoch!=s.epoch)return;
             s.frames++;
-            String raw=text.getText();String normal=Evidence.normal(raw);
+            String raw=text.getText();
             Double health=Evidence.labeledHealth(raw),load=Evidence.labeledPercent(raw,"carga|peso|load|weight");
             DecisionEngine.Plan plan=s.engine.decide(new DecisionEngine.State(health,load,null,false,false,false,false,false));
             try{s.report.observation(new JSONObject().put("health",health==null?JSONObject.NULL:health).put("load",load==null?JSONObject.NULL:load)
                 .put("zone",knowledge.zone(raw)==null?JSONObject.NULL:knowledge.zone(raw)).put("catalogue_items",knowledge.itemCount).put("catalogue_zones",knowledge.zoneCount).put("goal",plan.goal().name()).put("reason",plan.reason()).put("ocr",raw.substring(0,Math.min(3000,raw.length()))).put("frame_epoch",epoch).put("ocr_ms",SystemClock.elapsedRealtime()-captured).put("capture_width",bitmap.getWidth()).put("capture_height",bitmap.getHeight()));}catch(JSONException e){s.report.event("json_error",e.toString());}
             if(SystemClock.elapsedRealtime()-lastFrameSave>10000 || s.frames==1){s.report.frame(bitmap);lastFrameSave=SystemClock.elapsedRealtime();}
             if(s.diagnostic){
-                if(normal.contains("toque confirmado") && testSent && !testConfirmed){testConfirmed=true;s.confirmed++;s.report.event("test_result","Toque confirmado por OCR de um quadro posterior.");s.update("Teste confirmado","Captura → OCR → gesto → resultado observado. Isto não valida o Albion.");s.report.frame(bitmap);return;}
+                if(Evidence.diagnosticConfirmation(raw) && testSent && captured>testSentAt && !testConfirmed){testConfirmed=true;s.confirmed++;s.report.event("test_result","Toque confirmado por OCR de um quadro posterior.");s.update("Teste confirmado","Captura → OCR → gesto → resultado observado. Isto não valida o Albion.");s.report.frame(bitmap);return;}
                 if(!testSent && !testPending){
                     for(Text.TextBlock block:text.getTextBlocks())for(Text.Line line:block.getLines()){
                         if(Evidence.normal(line.getText()).equals("alvo de teste")){

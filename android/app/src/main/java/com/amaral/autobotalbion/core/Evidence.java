@@ -5,6 +5,10 @@ import java.text.Normalizer;
 import java.util.Locale;
 public final class Evidence {
     public static String normal(String value) { return Normalizer.normalize(value,Normalizer.Form.NFKD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT).trim(); }
+    public static boolean diagnosticConfirmation(String text) {
+        for(String line:text.split("\\n"))if(normal(line).matches("toque\\s+confirmad[o0]"))return true;
+        return false;
+    }
     public static Double labeledPercent(String text,String labels) {
         Matcher m=Pattern.compile("(?:"+labels+")[^0-9]{0,16}([0-9]{1,4}(?:[.,][0-9]{1,2})?)\\s*%",Pattern.CASE_INSENSITIVE).matcher(normal(text));
         Double value=null;
