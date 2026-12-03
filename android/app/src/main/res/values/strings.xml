@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Autobot Albion</string>
+    <string name="accessibility_description">Permite identificar o aplicativo em primeiro plano e enviar gestos. Esta versão libera gestos apenas na tela de teste do próprio Autobot. Nenhum texto é enviado a servidores. Pode ser desativado a qualquer momento nas configurações.</string>
+</resources>

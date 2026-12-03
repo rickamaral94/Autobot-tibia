@@ -1,0 +1,61 @@
+package com.amaral.autobotalbion;
+
+import android.accessibilityservice.*;
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import android.view.accessibility.*;
+import android.widget.*;
+import com.amaral.autobotalbion.core.TouchGate;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class AlbionAccessibilityService extends AccessibilityService {
+    public static volatile AlbionAccessibilityService connected;
+    private final AtomicBoolean inFlight=new AtomicBoolean();
+    private View overlay;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final Runnable refresh=this::refreshOverlay;
+    @Override public void onServiceConnected(){connected=this;Session.INSTANCE.add(refresh);refreshOverlay();Session.INSTANCE.update("Acessibilidade conectada","Captura e teste de gestos disponíveis.");}
+    @Override public void onAccessibilityEvent(AccessibilityEvent event){
+        if(event.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.getClassName()!=null && event.getClassName().toString().startsWith(getPackageName()))Session.INSTANCE.activity=event.getClassName().toString();
+        foregroundBounds();
+    }
+    public Rect foregroundBounds(){
+        Session s=Session.INSTANCE;AccessibilityNodeInfo root=getRootInActiveWindow();
+        if(root==null){s.foreground="";return null;}
+        Rect bounds=new Rect();root.getBoundsInScreen(bounds);s.foreground=root.getPackageName()==null?"":root.getPackageName().toString();root.recycle();return bounds;
+    }
+    public void tap(float bx,float by,int bitmapWidth,int bitmapHeight,long captured,long token,int epoch,Runnable completed){
+        main.post(()->{
+            Session s=Session.INSTANCE;Rect bounds=foregroundBounds();
+            if(bounds==null || token!=s.token || !TouchGate.permit(s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get()))return;
+            android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(metrics);
+            float ratio=(float)bitmapWidth/bitmapHeight,screen=(float)metrics.widthPixels/metrics.heightPixels,app=(float)bounds.width()/Math.max(1,bounds.height());
+            float x,y;
+            if(Math.abs(ratio-screen)<.025){x=bx*metrics.widthPixels/bitmapWidth;y=by*metrics.heightPixels/bitmapHeight;}
+            else if(Math.abs(ratio-app)<.025){x=bounds.left+bx*bounds.width()/bitmapWidth;y=bounds.top+by*bounds.height()/bitmapHeight;}
+            else{s.update("Geometria incerta","Proporção da captura não corresponde à tela/janela; nenhum gesto enviado.");return;}
+            if(x<bounds.left+4 || x>=bounds.right-4 || y<bounds.top+4 || y>=bounds.bottom-4)return;
+            Path path=new Path();path.moveTo(x,y);GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,80)).build();
+            if(!inFlight.compareAndSet(false,true))return;
+            boolean accepted=dispatchGesture(gesture,new GestureResultCallback(){
+                @Override public void onCompleted(GestureDescription g){inFlight.set(false);if(s.active && token==s.token)completed.run();}
+                @Override public void onCancelled(GestureDescription g){inFlight.set(false);if(s.report!=null)s.report.event("gesture_cancelled","Gesto interrompido; não repetir automaticamente.");}
+            },main);
+            if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent","Gesto de teste enviado; resultado ainda não confirmado.");}else inFlight.set(false);
+        });
+    }
+    private void refreshOverlay(){
+        Session s=Session.INSTANCE;WindowManager wm=getSystemService(WindowManager.class);
+        if(!s.active){if(overlay!=null){wm.removeView(overlay);overlay=null;}return;}
+        if(overlay==null){
+            LinearLayout row=new LinearLayout(this);row.setPadding(12,4,12,4);row.setBackgroundColor(0xee152e24);
+            TextView label=new TextView(this);label.setTextColor(Color.WHITE);label.setText("Autobot · captura local");row.addView(label);
+            Button stop=new Button(this);stop.setText("PARAR");stop.setOnClickListener(v->{s.stop("Parada pelo botão flutuante.");startService(new android.content.Intent(this,CaptureService.class).setAction(CaptureService.STOP));});row.addView(stop);overlay=row;
+            WindowManager.LayoutParams p=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=40;wm.addView(overlay,p);
+        }
+    }
+    @Override public void onInterrupt(){Session.INSTANCE.stop("Serviço de acessibilidade interrompido.");}
+    @Override public void onDestroy(){Session.INSTANCE.remove(refresh);Session.INSTANCE.stop("Acessibilidade desconectada.");if(overlay!=null){getSystemService(WindowManager.class).removeView(overlay);overlay=null;}if(connected==this)connected=null;super.onDestroy();}
+}

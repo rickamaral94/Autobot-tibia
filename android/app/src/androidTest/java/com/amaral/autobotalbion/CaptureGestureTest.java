@@ -1,0 +1,30 @@
+package com.amaral.autobotalbion;
+import android.content.*;
+import android.os.SystemClock;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.*;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+@RunWith(AndroidJUnit4.class)
+public final class CaptureGestureTest {
+    @Test public void realCaptureOcrGestureAndObservedResult() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        long until=SystemClock.elapsedRealtime()+20000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
+        assertNotNull("accessibility service",AlbionAccessibilityService.connected);
+        UiObject2 start=device.wait(Until.findObject(By.text("Testar captura e toque")),10000);assertNotNull(start);start.click();
+        device.wait(Until.hasObject(By.pkg("com.android.systemui")),10000);
+        UiObject2 choice=device.findObject(By.clazz("android.widget.Spinner"));if(choice==null)choice=device.findObject(By.text(java.util.regex.Pattern.compile("(?i).*single app.*")));if(choice!=null){choice.click();UiObject2 entire=device.wait(Until.findObject(By.textContains("Entire screen")),3000);if(entire!=null)entire.click();}
+        UiObject2 full=device.findObject(By.text("Entire screen"));if(full!=null)full.click();
+        UiObject2 allow=device.findObject(By.res("android","button1"));if(allow==null)allow=device.findObject(By.textContains("Start now"));
+        assertNotNull("media projection consent",allow);allow.click();
+        until=SystemClock.elapsedRealtime()+70000;while(Session.INSTANCE.confirmed<1 && SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);
+        assertEquals(Session.INSTANCE.status+": "+Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);
+        assertEquals(1,Session.INSTANCE.gestures);assertTrue(Session.INSTANCE.frames>=2);
+        context.startService(new Intent(context,CaptureService.class).setAction(CaptureService.STOP));
+        until=SystemClock.elapsedRealtime()+5000;while(Session.INSTANCE.active && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
+        assertFalse(Session.INSTANCE.active);int count=Session.INSTANCE.gestures;SystemClock.sleep(1500);assertEquals(count,Session.INSTANCE.gestures);
+    }
+}
