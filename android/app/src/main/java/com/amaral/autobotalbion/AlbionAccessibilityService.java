@@ -28,14 +28,17 @@ public final class AlbionAccessibilityService extends AccessibilityService {
     public void tap(float bx,float by,int bitmapWidth,int bitmapHeight,long captured,long token,int epoch,java.util.function.Consumer<Boolean> onStarted,Runnable completed){
         main.post(()->{
             Session s=Session.INSTANCE;Rect bounds=foregroundBounds();
-            if(bounds==null || token!=s.token || !TouchGate.permit(s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get())){onStarted.accept(false);return;}
+            if(bounds==null || token!=s.token || !TouchGate.permit(s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get())){
+                if(s.report!=null)s.report.event("gesture_blocked","age_ms="+(SystemClock.elapsedRealtime()-captured)+" active="+s.active+" token="+(token==s.token)+" epoch="+epoch+"/"+s.epoch+" foreground="+s.foreground+" activity="+s.activity+" bounds="+bounds+" in_flight="+inFlight.get());
+                onStarted.accept(false);return;
+            }
             android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(metrics);
             float ratio=(float)bitmapWidth/bitmapHeight,screen=(float)metrics.widthPixels/metrics.heightPixels,app=(float)bounds.width()/Math.max(1,bounds.height());
             float x,y;
             if(Math.abs(ratio-screen)<.025){x=bx*metrics.widthPixels/bitmapWidth;y=by*metrics.heightPixels/bitmapHeight;}
             else if(Math.abs(ratio-app)<.025){x=bounds.left+bx*bounds.width()/bitmapWidth;y=bounds.top+by*bounds.height()/bitmapHeight;}
             else{s.update("Geometria incerta","Proporção da captura não corresponde à tela/janela; nenhum gesto enviado.");onStarted.accept(false);return;}
-            if(x<bounds.left+4 || x>=bounds.right-4 || y<bounds.top+4 || y>=bounds.bottom-4){onStarted.accept(false);return;}
+            if(x<bounds.left+4 || x>=bounds.right-4 || y<bounds.top+4 || y>=bounds.bottom-4){if(s.report!=null)s.report.event("gesture_blocked","outside_bounds x="+x+" y="+y+" bounds="+bounds);onStarted.accept(false);return;}
             Path path=new Path();path.moveTo(x,y);GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,80)).build();
             if(!inFlight.compareAndSet(false,true)){onStarted.accept(false);return;}
             boolean accepted=dispatchGesture(gesture,new GestureResultCallback(){
@@ -43,7 +46,7 @@ public final class AlbionAccessibilityService extends AccessibilityService {
                 @Override public void onCancelled(GestureDescription g){inFlight.set(false);if(s.report!=null)s.report.event("gesture_cancelled","Gesto interrompido; não repetir automaticamente.");}
             },main);
             onStarted.accept(accepted);
-            if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent","Gesto de teste enviado; resultado ainda não confirmado.");}else inFlight.set(false);
+            if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent","Gesto de teste enviado; resultado ainda não confirmado.");}else{inFlight.set(false);if(s.report!=null)s.report.event("gesture_blocked","dispatchGesture rejected by Android");}
         });
     }
     private void refreshOverlay(){
