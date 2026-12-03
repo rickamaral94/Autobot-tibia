@@ -14,15 +14,20 @@ public final class CaptureGestureTest {
             byte[] buffer=new byte[4096];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);return out.toString("UTF-8");
         }
     }
+    @org.junit.After public void exportEvidence() throws Exception {
+        if(Session.INSTANCE.report!=null)Session.INSTANCE.report.export(InstrumentationRegistry.getInstrumentation().getTargetContext());
+    }
     @Test public void realCaptureOcrGestureAndObservedResult() throws Exception {
         Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         android.app.UiAutomation automation=InstrumentationRegistry.getInstrumentation().getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
-        shell(automation,"settings put secure enabled_accessibility_services ''");
-        shell(automation,"settings put secure enabled_accessibility_services com.amaral.autobotalbion/.AlbionAccessibilityService");
-        shell(automation,"settings put secure accessibility_enabled 1");
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
         context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        long until=SystemClock.elapsedRealtime()+20000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
+        // Launch first so instrumentation's force-stop does not leave a stale binding.
+        shell(automation,"settings put secure enabled_accessibility_services ''");
+        SystemClock.sleep(1000);
+        shell(automation,"settings put secure enabled_accessibility_services com.amaral.autobotalbion/.AlbionAccessibilityService");
+        shell(automation,"settings put secure accessibility_enabled 1");
+        long until=SystemClock.elapsedRealtime()+30000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
         if(AlbionAccessibilityService.connected==null){System.out.println(shell(automation,"dumpsys accessibility"));System.out.println(shell(automation,"logcat -d -t 120 -s AndroidRuntime AccessibilityManagerService"));}
         assertNotNull("accessibility service",AlbionAccessibilityService.connected);
         UiObject2 start=device.wait(Until.findObject(By.text("Testar captura e toque")),10000);assertNotNull(start);start.click();
