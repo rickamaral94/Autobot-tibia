@@ -10,9 +10,23 @@ Baixe `AutobotAlbion.exe` nos Releases, abra **Albion Online — cliente real** 
 
 Configuração e logs ficam em `%LOCALAPPDATA%\AutobotAlbion`. O programa não faz login. A captura é da área cliente da janela, via MSS e Windows.Graphics.Capture. A última imagem é substituída; cada relatório contém até três imagens e os dez relatórios mais recentes são mantidos.
 
+## Execução por tarefas — 1.2.0 (em validação)
+
+A avaliação escolhe o objetivo antes de procurar a montaria. Com carga alta, inicia retorno/venda usando inventário parcial e deixa a inspeção completa para o destino. O controle da montaria é localizado por geometria de uma barra de botões; cada candidato só pode receber clique depois de um tooltip novo Montar/Desmontar. Essa tarefa não depende de o modelo escolher uma ação de montagem. A busca é ampla e se adapta à imagem; layouts sem âncoras reconhecidas ainda podem exigir recuperação.
+
+O painel mostra tarefa, etapa, motivo e último resultado confirmado. Cada falha recuperável tem um orçamento de tentativas. Uma mudança já enviada continua pendente até confirmação, sem outro toggle. OCR de tooltip usa texto novo após hover, sem uma posição fixa para a caixa de texto.
+
+A inspeção de mochila agora percorre páginas com rolagem, confirma topo/fim e exige sobreposição de linhas antes de somar itens. Linhas repetidas ambíguas mantêm o inventário incompleto. Equipamentos guardam a página de origem e são reconfirmados antes do arraste. O registro distingue cobertura completa de inventário que ficou desatualizado após coletar/lootear.
+
+A região pode ser corroborada por OCR; uma mudança apenas relatada pelo modelo exige outra observação consistente. Navegação usa deslocamento coerente do cenário em múltiplas áreas para avaliar progresso, excluindo o avatar/HUD. Uma venda preparada e ainda não enviada pode ser recuperada; uma venda enviada ou de resultado incerto mantém a proteção contra duplicação.
+
+**Evidência disponível:** a versão anterior passou testes de regras, mas abortou nas capturas reais antes de clicar. O novo ensaio Windows executa captura, ancoragem, hover, OCR nativo, entrada física e retorno observado em uma interface sintética, incluindo duas transições e supressão de repetição. Os relatórios privados são usados apenas em replay local. Isso ainda não comprova viagem, coleta/combate ou venda completos no Albion.
+
+[Plano aprovado e critérios de aceitação](docs/PLANO-AUTONOMIA.md). Uma etapa implementada só passa a validada em jogo após resultado observado no cliente real.
+
 ## Avaliação e objetivo persistente — 1.1.0
 
-Ao iniciar uma sessão mista/coleta/PvE, o agente lê a carga por OCR local do Windows e inspeciona equipamentos e mochila por nomes dos tooltips. O modelo localiza regiões da interface; carga, identidade de itens e valores de venda exigem texto observado. Leitura ausente permanece desconhecida. A inspeção pode levar alguns minutos, dependendo da mochila e do modelo; o painel mostra o item em análise. Inventário com páginas não inspecionadas permanece incompleto.
+Ao iniciar uma sessão mista/coleta/PvE, o agente lê a carga por OCR local do Windows e inspeciona equipamentos e mochila por nomes dos tooltips. O modelo localiza regiões da interface; carga, identidade de itens e valores de venda exigem texto observado. Leitura ausente permanece desconhecida. A inspeção pode levar alguns minutos, dependendo da mochila e do modelo; o painel mostra o item em análise. Inventário com páginas não inspecionadas permanece incompleto. Na 1.2.0, a inspeção tenta percorrer essas páginas com rolagem e validação de sobreposição.
 
 Carga alta tem prioridade sobre coleta/caça: o agente mantém o objetivo de retorno e venda até reavaliar os materiais. Considera também a carga a pé, mesmo quando a capacidade da montaria reduz o percentual atual. Montar/desmontar tem um estado desejado e uma única transição pendente; animações do personagem não autorizam outro toggle.
 

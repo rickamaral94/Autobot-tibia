@@ -76,3 +76,29 @@ def locate_full_player_bar(image):
     if not candidates:return None
     left,top,right,bottom=max(candidates,key=candidates.get)
     return Rect(x=round(left*1000/w),y=round(top*1000/h),w=round((right-left)*1000/w),h=round((bottom-top)*1000/h))
+
+
+def terrain_translation(before,after):
+    """Deslocamento coerente em várias áreas, excluindo avatar, chat e HUD."""
+    if before.shape!=after.shape:return None
+    matches=[];h,w=before.shape[:2]
+    for x,y,rw,rh in ((.12,.23,.24,.23),(.60,.23,.21,.23),(.12,.48,.22,.17),(.63,.48,.18,.17)):
+        left,top,right,bottom=round(x*w),round(y*h),round((x+rw)*w),round((y+rh)*h)
+        arrays=[]
+        for image in (before,after):
+            a=np.asarray(Image.fromarray(image[top:bottom,left:right]).convert('L').resize((96,64)),float)
+            arrays.append(a)
+        a,b=arrays
+        if min(a.std(),b.std())<6:continue
+        window=np.outer(np.hanning(64),np.hanning(96));a=(a-a.mean())*window;b=(b-b.mean())*window
+        cross=np.fft.fft2(b)*np.fft.fft2(a).conj();cross/=np.maximum(np.abs(cross),1e-9)
+        corr=np.abs(np.fft.ifft2(cross));py,px=np.unravel_index(np.argmax(corr),corr.shape);peak=corr[py,px]
+        other=corr.copy();ys=(np.arange(py-2,py+3)%64);xs=(np.arange(px-2,px+3)%96);other[np.ix_(ys,xs)]=0
+        if peak<.06 or peak<other.max()*2:continue
+        dx=(px if px<=48 else px-96)*(right-left)/96;dy=(py if py<=32 else py-64)*(bottom-top)/64
+        if 2<=np.hypot(dx,dy)<=min(w,h)*.15:matches.append((dx,dy))
+    for dx,dy in matches:
+        agreeing=[v for v in matches if np.hypot(v[0]-dx,v[1]-dy)<=max(4,np.hypot(dx,dy)*.25)]
+        if len(agreeing)>=2:
+            return {'dx':round(float(np.median([v[0] for v in agreeing])),2),'dy':round(float(np.median([v[1] for v in agreeing])),2),'patches':len(agreeing),'source':'terrain_translation'}
+    return None

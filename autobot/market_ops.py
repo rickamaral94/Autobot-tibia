@@ -53,13 +53,22 @@ class MarketRunner:
     def __init__(self,ops,director,path):
         self.ops=ops;self.director=director;self.journal=path if isinstance(path,SaleJournal) else SaleJournal(path)
         self.current=None;self.last_failure=None;self.last_screen=None;self.screen_attempts=0
+    def inventory_readback(self,inventory,record):
+        if not inventory.complete or not inventory.fresh:return None,None,'family'
+        remaining=[o for o in inventory.items if o.family==record.get('item_id')]
+        variant=record.get('exact_variant')
+        if variant and record.get('source_family_count') is None:
+            if any(o.exact_id is None or not o.confirmed for o in remaining):return None,inventory.silver,'variant'
+            remaining=[o for o in remaining if o.exact_id==variant];scope='variant'
+        else:scope='family'
+        count=sum(o.count for o in remaining) if all(o.count is not None and o.confirmed for o in remaining) else None
+        return count,inventory.silver,scope
     def reconcile_inventory(self,inventory):
         p=self.journal.pending
         if not p:return True
-        if not inventory.complete or not p.get('item_id'):return False
-        remaining=[o for o in inventory.items if o.family==p['item_id']]
-        count=sum(o.count for o in remaining) if all(o.count is not None for o in remaining) else None
-        return self.journal.reconcile(p['item_id'],count,inventory.silver,scope='family')
+        if not p.get('item_id'):return False
+        count,silver,scope=self.inventory_readback(inventory,p)
+        return self.journal.reconcile(p['item_id'],count,silver,scope=scope)
     def _view(self):
         f,_=self.ops.frame()
         return self.ops.client._generate([image_payload(f.image)],
@@ -143,11 +152,15 @@ class MarketRunner:
         again={key:self.ops.read_box(fresh,getattr(fields,key)) for key in values}
         if any(normal(again[key])!=normal(values[key]) for key in values):raise ValueError('cotação mudou durante a conferência')
         family_items=[o for o in self.director.inventory.items if o.family==self.current.family]
-        family_count=sum(o.count for o in family_items) if self.director.inventory.complete and all(o.count is not None for o in family_items) else None
-        record={'item_id':self.current.family,'exact_variant':self.current.exact_id,'source_family_count':family_count,'quantity':quote['quantity'],'source_count':quote['owned_count'],'unit_price':quote['unit_price'],'net_silver':quote['net_silver'],'silver_before':quote['wallet']}
+        family_count=sum(o.count for o in family_items) if self.director.inventory.complete and self.director.inventory.fresh and all(o.count is not None for o in family_items) else None
+        record={'item_id':self.current.family,'exact_variant':resolved['exact_id'],'source_family_count':family_count,'quantity':quote['quantity'],'source_count':quote['owned_count'],'unit_price':quote['unit_price'],'net_silver':quote['net_silver'],'silver_before':quote['wallet']}
         self.journal.begin(record)
         self.ops.agent.event('sale_prepared','Venda imediata de matéria-prima conferida e registrada.',quote=record)
-        self.ops.click(fields.sell_button,label=values['sell_button'],note='Enviar venda imediata previamente conferida.',reference=fresh)
+        try:
+            self.ops.click(fields.sell_button,label=values['sell_button'],note='Enviar venda imediata previamente conferida.',reference=fresh,before_input=self.journal.mark_sent)
+        except Exception:
+            # Só libera tentativa cujo envio não chegou a ser chamado. Backend incerto preserva sent_pending.
+            self.journal.cancel_prepared();raise
         for _ in range(4):
             self.ops.pause(.8);after,_=self.ops.frame()
             after_wallet=literal_integer(self.ops.read_box(after,fields.wallet));after_count=literal_integer(self.ops.read_box(after,fields.owned_count))
@@ -155,11 +168,10 @@ class MarketRunner:
             if not identity or identity['family']!=record['item_id'] or after_count==quote['owned_count']-quote['quantity'] and after_wallet==quote['wallet']+quote['net_silver']:break
         scope='dialog'
         if not identity or identity['family']!=record['item_id']:
-            audit=self.ops.audit();after_wallet=audit.silver
-            scope='family';remaining=[o for o in audit.items if o.family==record['item_id']]
-            after_count=sum(o.count for o in remaining) if all(o.count is not None for o in remaining) and audit.complete else None
+            audit=self.ops.audit();after_count,after_wallet,scope=self.inventory_readback(audit,record)
         if not self.journal.reconcile(record['item_id'],after_count,after_wallet,scope=scope):
             raise ValueError('Venda enviada, mas contagem/prata não confirmadas. Registro preservado; não reenviar.')
         self.ops.agent.event('sale_confirmed','Venda confirmada pela redução de itens e aumento líquido de prata.',quote=record)
+        self.ops.agent.tasks.confirmed('market','Venda confirmada por quantidade e prata.',item=record['item_id'],quantity=record['quantity'],net_silver=record['net_silver'])
         self.ops.agent.business_confirmed+=1
         self.director.sold.append(record);self.director.goal.phase='reaudit';return True

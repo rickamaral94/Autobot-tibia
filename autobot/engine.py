@@ -20,9 +20,11 @@ from .vision import HealthGuard,distance,crop
 from .recovery import Recovery
 from .visual.desktop import WindowDesktop
 from . import __version__
-from .autonomy import Director,Inventory
+from .autonomy import Director,Inventory,resource_gains
 from .session_ops import SessionOps,minimap_hint
 from .market_ops import MarketRunner
+from .tasks import TaskRuntime,RecoverableTask
+from .navigation import ZoneTracker
 
 class FrameSource:
     """Único produtor de quadros. Nenhuma captura usa teclado ou grava arquivos."""
@@ -66,7 +68,7 @@ class Agent:
         self.session='';self.state='idle';self.note='Pronto para iniciar no Albion Online.';self.deadline=0;self.business_deadline=float('inf')
         self.actions=0;self.decisions=0;self.confirmed=0;self.latest=None;self.last_decision=None;self.report=None;self.latency=0;self.phase='work';self.auto_home='';self.work_area=''
         self.guard=HealthGuard();self.hp=None;self.last_heal=-1e9;self.heal_armed=False;self.interventions=0;self.emergency=False
-        self.recovery=Recovery();self.business_confirmed=0;self.director=None;self.business=None;self.market_runner=None;self.critical={};self.mount_proof_at=0;self.mount_proof=None;self.nav_hint_cache=None;self.monitor=None;self.progress={};self._images=deque(maxlen=3);self.hotkey_ready=False
+        self.recovery=Recovery();self.tasks=TaskRuntime();self.zone_tracker=ZoneTracker(self.knowledge);self.business_confirmed=0;self.director=None;self.business=None;self.market_runner=None;self.critical={};self.mount_proof_at=0;self.mount_proof=None;self.nav_hint_cache=None;self.monitor=None;self.progress={};self._images=deque(maxlen=3);self.hotkey_ready=False
     def install_hotkey(self):
         try:
             from pynput.keyboard import Listener,Key
@@ -79,7 +81,7 @@ class Agent:
             return {'version':__version__,'game':'Albion Online','server':self.settings.server,'state':self.state,'note':self.note,
                 'active':bool(self.thread and self.thread.is_alive()),'session':self.session,
                 'remaining_s':max(0,int(self.deadline-time.monotonic()+.999)) if self.state=='countdown' else 0,
-                'business_confirmed':self.business_confirmed,'director':self.director.context() if self.director else None,'critical':self.critical,'recovery_attempts':self.recovery.failures,'actions_sent':self.actions,'decisions':self.decisions,'results_reported_by_model':self.confirmed,
+                'task':self.tasks.dump(),'business_confirmed':self.business_confirmed,'director':self.director.context() if self.director else None,'critical':self.critical,'recovery_attempts':self.recovery.failures,'actions_sent':self.actions,'decisions':self.decisions,'results_reported_by_model':self.confirmed,
                 'hp_fast':self.hp,'health_guard_ready':self.guard.armed,'health_guard_source':getattr(self.guard,'source',None),'health_guard_region':self.guard.box.model_dump() if self.guard.box else None,'inference_s':round(self.latency,2),
                 'decision':self.last_decision,'pending_operation':self.journal.pending,'pending_sale':self.sale_journal.pending,'has_report':bool(self.report),
                 'hotkey_ready':self.hotkey_ready,'progress':self.progress,'phase':self.phase,'home':self.auto_home or self.settings.home,'work_area':self.work_area or self.settings.destination}
@@ -100,7 +102,7 @@ class Agent:
                 if self.journal.pending:raise ValueError('operação de inventário pendente: confira o registro antes de iniciar outra sessão')
                 if cfg.activity not in EXECUTABLE:raise ValueError('atividade disponível para consulta e planejamento; execução específica ainda não habilitada. Use observação para analisar a tela.')
             self.session=secrets.token_hex(12);self.cancel=threading.Event();self.emergency=False;self.actions=0;self.decisions=0;self.confirmed=0
-            self.business_confirmed=0;self.director=None;self.business=None;self.market_runner=None;self.critical={};self.mount_proof_at=0;self.mount_proof=None;self.nav_hint_cache=None;self.recovery=Recovery();self.latest=None;self.last_decision=None;self.report=None;self._images.clear();self.guard=HealthGuard();self.hp=None;self.heal_armed=False;self.interventions=0;self.phase='work';self.auto_home=cfg.home;self.work_area=cfg.destination
+            self.tasks=TaskRuntime();self.zone_tracker=ZoneTracker(self.knowledge);self.business_confirmed=0;self.director=None;self.business=None;self.market_runner=None;self.critical={};self.mount_proof_at=0;self.mount_proof=None;self.nav_hint_cache=None;self.recovery=Recovery();self.latest=None;self.last_decision=None;self.report=None;self._images.clear();self.guard=HealthGuard();self.hp=None;self.heal_armed=False;self.interventions=0;self.phase='work';self.auto_home=cfg.home;self.work_area=cfg.destination
             self.deadline=time.monotonic()+cfg.startup_delay_s;self._state('countdown','Use Alt+Tab para deixar Albion Online em primeiro plano.')
             self.thread=threading.Thread(target=self._run,args=(mode,cfg,self.cancel),daemon=True,name='albion-agent');self.thread.start()
             return self.status()
@@ -122,6 +124,7 @@ class Agent:
             self.thread=threading.Thread(target=worker,daemon=True);self.thread.start();return self.status()
     def _monitor_frame(self,frame,desktop,cfg,cancel):
         if cancel.is_set():return
+        if self.director:self.recovery.feed(frame)
         with self.health_lock:value=self.guard.read(frame)
         self.hp=value
         if value is None:return
@@ -156,11 +159,15 @@ class Agent:
                     except WaitingForGame as exc:
                         self._state('waiting_focus',str(exc))
                         if cancel.wait(.4):raise InputCancelled('avaliação cancelada')
-                self.director=Director(cfg,self.knowledge);self.business=SessionOps(self,client,desktop,source,cancel)
-                survey=self.business.survey();last_zone=survey['zone'];self.director.load(survey['critical'])
-                if survey['critical'].get('load_percent') is not None and survey['critical']['load_percent']>=cfg.return_load:
-                    self.business.ensure_mount(True,self.director)
-                self._refresh_inventory_goal(last_zone,survey['hp'])
+                self.director=Director(cfg,self.knowledge);self.recovery=Recovery(require_motion=True);self.business=SessionOps(self,client,desktop,source,cancel)
+                survey=self.business.survey();last_zone=survey['zone'];self.director.load(survey['critical']);self.zone_tracker.observe(last_zone,native=True)
+                # Escolhe o objetivo com a evidência disponível ANTES de qualquer montaria.
+                initial=Inventory(complete=False,load_percent=survey['critical'].get('load_percent'))
+                goal=self.director.assess(initial,last_zone,survey['hp']);self.phase=goal.phase
+                if goal.purpose in ('sell','recover'):self.auto_home=goal.destination or self.auto_home
+                self.event('goal_selected',goal.reason,goal=goal.dump())
+                if goal.phase not in ('returning','market','recover'):
+                    self._refresh_inventory_goal(last_zone,survey['hp'])
                 self.market_runner=MarketRunner(self.business,self.director,self.sale_journal)
                 if not self.market_runner.reconcile_inventory(self.director.inventory):raise ValueError('Venda anterior sem retorno confirmado. Confira quantidade e prata no jogo; o registro está no painel e não será reenviado.')
             while not cancel.is_set() and time.monotonic()-began<cfg.max_minutes*60 and self.actions<cfg.max_actions:
@@ -172,34 +179,27 @@ class Agent:
                 png=self._keep_frame(before)
                 if mode=='capture':self._state('capture_ready','Imagem do Albion capturada. Confira a prévia ou o relatório.');break
                 if self.director:
-                    goal=self.director.goal
-                    if goal.phase in ('audit','audit_load','audit_health','blocked'):
-                        raise ValueError(goal.reason+(' Faltando: '+', '.join(goal.missing) if goal.missing else ''))
-                    if goal.phase=='reaudit':
-                        survey=self.business.survey();last_zone=survey['zone'];self.director.load(survey['critical']);self._refresh_inventory_goal(last_zone,survey['hp']);continue
-                    if goal.phase=='recover':
-                        survey=self.business.survey();last_zone=survey['zone'];self.director.load(survey['critical'])
-                        if survey['hp'] is not None and survey['hp']>=90:self._refresh_inventory_goal(last_zone,survey['hp'])
-                        else:self._state('recovering','Na cidade, aguardando recuperação da vida antes de reavaliar a atividade.');self.business.pause(2)
+                    try:
+                        handled,last_zone=self._managed_step(last_zone,cancel)
+                        if handled:continue
+                    except RecoverableTask as exc:
+                        self.event('task_recovery',str(exc),task=exc.task)
+                        self._state('recovering_task',str(exc))
+                        if not self.tasks.retry(exc.task,str(exc)):
+                            raise ValueError('Recuperação esgotada em '+exc.task+': '+str(exc)) from exc
+                        if cancel.wait(.5):raise InputCancelled('recuperação cancelada')
                         continue
-                    if goal.phase=='equipping':
-                        self.business.close_inventory();self.business.ensure_mount(False,self.director)
-                        inventory=self.business.audit();self.director.assess(inventory,last_zone,self.hp if self.hp is not None else self.business.last_survey['hp'])
-                        goal=self.director.goal
-                        for change in goal.equipment.get('changes',[]):self.business.equip(change)
-                        survey=self.business.survey();self.director.load(survey['critical']);self._refresh_inventory_goal(survey['zone'],survey['hp']);continue
-                    if goal.phase=='market':
-                        if self.market_runner.step(last_zone):continue
                 self._state('thinking','Lendo a tela e escolhendo a próxima ação. A latência depende do modelo e do PC.')
                 outcome=self.recovery.observe(before)
                 if outcome:
                     self.event('action_unconfirmed' if outcome['result']=='unconfirmed' else 'world_observation','Sem progresso observável; procurando outro destino.' if outcome['result']=='unconfirmed' else 'Comparação visual após a entrada.',**outcome)
+                    if self.director and outcome.get('evidence'):self.tasks.confirmed('navigation','Deslocamento do cenário confirmado em múltiplas regiões.',**outcome['evidence'])
                     if outcome['result']=='unconfirmed':history.append({'result':'A entrada anterior não teve progresso observável. Evitar esse ponto e procurar outro chão confirmado.'})
                     if self.recovery.failures>=5:raise ValueError('Cinco tentativas sem progresso observável, incluindo destinos alternativos. Confira foco, controles e caminho no relatório.')
                 effective=self._effective_settings(cfg,last_zone,history)
                 context=self.knowledge.context(effective,last_zone);context['pending_operation']=self.journal.pending;context['session_phase']=self.phase;context['recovery']=self.recovery.context()
                 if self.director:
-                    context['director']={**self.director.context(),'desired_mount':self.director.desired_mount()}
+                    context['director']={**self.director.context(),'desired_mount':self.director.desired_mount(),'mount_managed':True}
                     if self.director.goal.phase in ('returning','outbound'):
                         route=self.director.goal.route
                         context['route']=[{'id':self.knowledge.resolve_zone(name)['id'],'name':name} for name in route]
@@ -252,6 +252,7 @@ class Agent:
                         from .models import Rect
                         box=Rect(x=max(0,plan.click_x-220),y=max(0,plan.click_y-180),w=min(440,1000-max(0,plan.click_x-220)),h=min(300,1000-max(0,plan.click_y-180)))
                         return NamedResource(self.knowledge).resolve(self.business.read_box(frame,box))
+                    client.zone_probe=self.business.read_zone
                     client.native_resource_probe=native_resource_probe
                     client.exit_probe=exit_probe
                     client.critical_probe=critical_probe;client.mount_probe=mount_probe
@@ -270,7 +271,16 @@ class Agent:
                     before=replace(before,image=inspected.image)
                 self.latency=time.monotonic()-start_read
                 if cancel.is_set():raise InputCancelled('resposta descartada após cancelamento')
-                invalid=0;self.decisions+=1;self.last_decision=d.model_dump();last_zone=d.zone or last_zone
+                invalid=0;self.decisions+=1;self.last_decision=d.model_dump()
+                previous_zone=last_zone
+                if self.director:
+                    native=getattr(self.business,'last_native_zone',None)==d.zone
+                    last_zone=self.zone_tracker.observe(d.zone,native=native) or last_zone
+                    if d.zone and last_zone!=d.zone:
+                        self.tasks.stage('navigation','observing','Conferindo mudança de região em outra leitura.',candidate=d.zone)
+                        continue
+                    if previous_zone and previous_zone!=last_zone:self.tasks.confirmed('navigation','Nova região confirmada.',zone=last_zone,native=native)
+                else:last_zone=d.zone or last_zone
                 self._update_phase(cfg,d,last_zone)
                 self.event('decision',d.reason,decision=d.model_dump(),latency_s=round(self.latency,3),model_steps=getattr(client,'last_trace',[]))
                 if self.journal.pending:
@@ -287,7 +297,7 @@ class Agent:
                     continue
                 if d.action=='wait' and d.gathering is True:
 
-                    self.recovery=Recovery();blocked=0
+                    self.recovery=Recovery(require_motion=bool(self.director));blocked=0
                     self._state('gathering','Coleta em andamento; aguardando sem repetir clique.')
                     self.event('channel_wait','Canalização de coleta observada; nenhuma entrada enviada.')
                     if cancel.wait(.5):raise InputCancelled('sessão cancelada')
@@ -344,8 +354,11 @@ class Agent:
                 self.event('action_sent',d.reason,action=d.action,target=d.target,label=d.target_label,x=d.x,y=d.y)
                 history.append({'action':d.model_dump(),'result':'entrada enviada; conclusão ainda não confirmada'});history=history[-6:]
                 if self.director:
+                    self.tasks.sent('navigation' if d.action in ('move','retreat','travel') else self.director.goal.purpose,'Entrada enviada; aguardando evidência do resultado.',action=d.action)
                     if d.action=='mount':self.director.mount_sent(d.mount_target)
-                    if d.action in ('gather','harvest','loot') and self.director.inventory:self.director.inventory.complete=False
+                    if d.action in ('gather','harvest','loot') and self.director.inventory:self.director.inventory.fresh=False
+                    if d.action in ('gather','harvest','attack','cast'):self.business.mount_checked_at=0
+                if d.action in ('move','retreat','travel'):self.nav_hint_cache=None
                 self.recovery.sent(d,fresh)
 
                 if cancel.wait(1):raise InputCancelled('sessão cancelada')
@@ -355,7 +368,7 @@ class Agent:
         except InputCancelled:
             if not self.emergency:self._state('stopped','Sessão interrompida; respostas pendentes descartadas.')
         except Exception as exc:
-            if not cancel.is_set():self._state('blocked',str(exc))
+            if not cancel.is_set():self._state('blocked',str(exc));self.tasks.stage(self.tasks.current.name,'blocked',str(exc))
             self.event('failure',str(exc),model_steps=getattr(client,'last_trace',[]))
         finally:
             cancel.set()
@@ -363,13 +376,40 @@ class Agent:
             self.monitor=None;self._policy=None
             self.event('session_finished',self.note,actions_sent=self.actions,state=self.state)
             self._save_report(cfg,desktop)
+    def _managed_step(self,last_zone,cancel):
+        goal=self.director.goal
+        if goal.phase in ('audit','audit_load','audit_health'):
+            survey=self.business.survey();self.director.load(survey['critical']);last_zone=survey['zone']
+            self._refresh_inventory_goal(last_zone,survey['hp'])
+            if self.director.goal.phase in ('audit','audit_load','audit_health'):
+                raise RecoverableTask('assessment',self.director.goal.reason)
+            return True,last_zone
+        if goal.phase=='blocked':raise ValueError(goal.reason+(' Faltando: '+', '.join(goal.missing) if goal.missing else ''))
+        if goal.phase=='reaudit':
+            survey=self.business.survey();last_zone=survey['zone'];self.director.load(survey['critical']);self._refresh_inventory_goal(last_zone,survey['hp']);return True,last_zone
+        if goal.phase=='recover':
+            survey=self.business.survey();last_zone=survey['zone'];self.director.load(survey['critical'])
+            if survey['hp'] is not None and survey['hp']>=90:self._refresh_inventory_goal(last_zone,survey['hp'])
+            else:self._state('recovering','Na cidade, aguardando recuperação da vida.');self.business.pause(2)
+            return True,last_zone
+        if goal.phase=='equipping':
+            self.business.close_inventory();self.business.ensure_mount(False,self.director)
+            inventory=self.business.audit();self.director.assess(inventory,last_zone,self.hp if self.hp is not None else self.business.last_survey['hp'])
+            for change in self.director.goal.equipment.get('changes',[]):self.business.equip(change)
+            survey=self.business.survey();self.director.load(survey['critical']);self._refresh_inventory_goal(survey['zone'],survey['hp']);return True,survey['zone']
+        if goal.phase=='market':
+            try:return self.market_runner.step(last_zone),last_zone
+            except (InputCancelled,InputFocusLost,WaitingForGame):raise
+            except ValueError as exc:
+                if self.sale_journal.pending:raise
+                raise RecoverableTask('market',str(exc)) from exc
+        wanted=self.director.desired_mount()
+        if goal.purpose=='recover':wanted=None # prioriza recuo; não aguarda montaria em situação de vida baixa
+        if wanted is not None:self.business.ensure_mount(wanted,self.director)
+        self.tasks.stage('navigation' if goal.phase in ('returning','outbound') else goal.purpose,'planning',goal.reason,destination=goal.destination)
+        return False,last_zone
     def _read_critical(self,image,force=False):
-        if self.director.mount_pending is not None and self.director.last_mount_box is not None:
-            # Sai e volta ao botão para renovar o tooltip após a mudança de estado.
-            from .models import Rect
-            self.business.hover(Rect(x=110,y=80,w=20,h=20),.15)
-            image=self.business.hover(self.director.last_mount_box,.45).image
-        value=self.business.critical_reader.read(image)
+        value=self.business.critical_reader.read(image,read_mount=False)
         now=time.monotonic()
         if value['mounted'] is not None:
             self.mount_proof=value['mounted'];self.mount_proof_at=now
@@ -383,8 +423,13 @@ class Agent:
         except (InputCancelled,InputFocusLost,WaitingForGame):raise
         except ValueError as exc:
             self.event('inventory_incomplete',str(exc));inventory=Inventory(complete=False,load_percent=self.critical.get('load_percent'))
+        gains=resource_gains(self.director.inventory,inventory,self.knowledge)
+        if gains:
+            self.event('resource_gain_confirmed','Ganho de recursos conferido entre duas inspeções completas.',gains=gains)
+            self.tasks.confirmed('inventory','Aumento de recursos confirmado no inventário.',gains=gains);self.business_confirmed+=1
         self.director.assess(inventory,zone,hp);self.phase=self.director.goal.phase
-        self.auto_home=self.director.goal.destination or self.auto_home
+        if self.director.goal.purpose in ('sell','recover'):self.auto_home=self.director.goal.destination or self.auto_home
+        elif self.director.goal.purpose in ('gather','pve'):self.work_area=self.director.goal.destination or self.work_area
         self.event('goal_selected',self.director.goal.reason,goal=self.director.goal.dump())
         if self.director.goal.phase!='equipping':self.business.close_inventory()
     def _update_phase(self,cfg,d,zone):
@@ -421,9 +466,9 @@ class Agent:
                 effective.activity='transport';effective.destination=g.destination
                 effective.objective='Chegar à região de trabalho '+str(g.destination)+' com a montaria. Não coletar nem combater durante o transporte.'
             elif g.phase=='market':
-                effective.activity='explore';effective.objective='Na cidade '+str(g.destination)+', aproximar o NPC Mercado/Marketplace para vender matérias-primas. Não sair da cidade, não coletar nem caçar.'
+                effective.activity='explore';effective.destination=g.destination or '';effective.objective='Na cidade '+str(g.destination)+', aproximar o NPC Mercado/Marketplace para vender matérias-primas. Não sair da cidade, não coletar nem caçar.'
             elif g.phase=='work':
-                effective.activity=g.purpose;effective.max_resource_tier=g.equipment.get('tool_tier') or cfg.max_resource_tier
+                effective.activity=g.purpose;effective.destination=g.destination or '';effective.max_resource_tier=g.equipment.get('tool_tier') or cfg.max_resource_tier
                 effective.objective='Set conferido. '+('Cortar árvores com a ferramenta própria.' if g.purpose=='gather' else 'Caçar somente criaturas comuns com o set próprio.')
             return effective
         effective=cfg.model_copy(deep=True);effective.home=self.auto_home or cfg.home

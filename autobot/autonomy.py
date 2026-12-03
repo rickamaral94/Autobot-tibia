@@ -23,6 +23,8 @@ class OwnedItem:
     durability:float|None=None
     item_power:float|None=None
     confirmed:bool=False
+    page:int=0
+    bag_index:int|None=None
 
 @dataclass
 class Inventory:
@@ -32,6 +34,24 @@ class Inventory:
     silver:int|None=None
     load_percent:float|None=None
     fingerprint:str=''
+    fresh:bool=True
+
+
+def resource_stock(inventory,knowledge):
+    if inventory is None or not inventory.complete:return None
+    result={}
+    for o in inventory.items:
+        item=knowledge.by_id.get(o.family,{})
+        if item.get('subcategory')!='resources':continue
+        if not o.confirmed or o.count is None:return None
+        result[o.family]=result.get(o.family,0)+o.count
+    return result
+
+
+def resource_gains(before,after,knowledge):
+    old,new=resource_stock(before,knowledge),resource_stock(after,knowledge)
+    if old is None or new is None or not after.fresh:return {}
+    return {item:count-old.get(item,0) for item,count in new.items() if count>old.get(item,0)}
 
 @dataclass
 class Goal:
@@ -112,7 +132,7 @@ class GearPlanner:
             if slot=='tool':continue # Ferramenta na mochila basta; não troca a arma por um machado de guerra.
             if item.equipped_slot!=slot:
                 dest=inventory.equipment_slots.get(slot)
-                if dest:changes.append({'family':item.family,'source':item.box.model_dump(),'destination':dest.model_dump(),'slot':slot})
+                if dest:changes.append({'family':item.family,'source_page':item.page,'source':item.box.model_dump(),'destination':dest.model_dump(),'slot':slot})
                 else:missing.append('slot de equipamento '+slot)
         return {'tool_tier':min(tier,int(self.k.by_id[selected['tool'].family]['tier'])) if 'tool' in selected else None,'selected':{s:o.family for s,o in selected.items()},'changes':changes,'missing':missing,'ready':not missing and not changes}
 
@@ -142,12 +162,12 @@ class Director:
             self.goal=Goal('assess','audit_health','Vida não confirmada.');return self.goal
         if hp<self.settings.retreat_hp:
             route=safe_city_route(self.k,zone,self.settings.allowed_zones);self.goal=Goal('recover','returning','Recuperar a vida na cidade.',route[-1]['name'],[z['name'] for z in route]);return self.goal
-        if (load>=self.settings.return_load or self.goal.purpose=='sell') and (self.sale_candidates() or not inventory.complete):
+        if (load>=self.settings.return_load or self.goal.purpose=='sell') and (self.sale_candidates() or not inventory.complete or not inventory.fresh):
             route=safe_city_route(self.k,zone,self.settings.allowed_zones)
             self.goal=Goal('sell','market' if len(route)==1 else 'returning',f'Carga de {load:g}%; vender matérias-primas antes de sair para trabalhar.',route[-1]['name'],[z['name'] for z in route]);return self.goal
         if load>=self.settings.return_load:
             self.goal=Goal('assess','blocked','Carga alta sem matérias-primas identificadas para venda; equipamentos serão preservados.');return self.goal
-        if not inventory.complete:
+        if not inventory.complete or not inventory.fresh:
             self.goal=Goal('assess','audit','A inspeção ainda tem slots não identificados; não iniciar coleta/caça.');return self.goal
         requested=self.settings.activity
         roles=['gather'] if requested=='gather' else ['pve'] if requested in ('pve','dungeon') else ['gather','pve']
@@ -193,7 +213,7 @@ class Director:
         if self.mount_pending is not None and observed==self.mount_pending:self.mount_pending=None;self.mount_started=None
     def context(self):
         return {'goal':self.goal.dump(),'critical':{k:self.critical.get(k) for k in ('load_percent','on_foot_load','current_load','mounted','load_confirmed','mount_confirmed')},
-                'inventory_complete':bool(self.inventory and self.inventory.complete),'protected_items':sorted(self.protected),'mount_pending':self.mount_pending}
+                'inventory_fresh':bool(self.inventory and self.inventory.fresh),'inventory_complete':bool(self.inventory and self.inventory.complete),'protected_items':sorted(self.protected),'mount_pending':self.mount_pending}
 
 class SaleJournal:
     def __init__(self,path):
@@ -201,6 +221,8 @@ class SaleJournal:
         try:self.pending=json.loads(self.path.read_text()) if self.path.exists() else None
         except (ValueError,OSError):self.pending={'invalid':True}
         if self.pending is not None and not isinstance(self.pending,dict):self.pending={'invalid':True}
+        # prepared é persistido antes das conferências finais; sem mark_sent não houve chamada de entrada.
+        if self.pending and self.pending.get('phase')=='prepared':self.pending=None;self.save()
     def save(self):
         tmp=self.path.with_suffix('.tmp');tmp.write_text(json.dumps(self.pending,ensure_ascii=False),encoding='utf-8');tmp.replace(self.path)
     def begin(self,quote):
@@ -208,7 +230,13 @@ class SaleJournal:
         required=('item_id','quantity','source_count','unit_price','net_silver','silver_before')
         if any(quote.get(k) is None for k in required):raise ValueError('cotação/quantidade/prata incompleta')
         if quote['quantity']<=0 or quote['source_count']<quote['quantity'] or quote['unit_price']<=0 or quote['net_silver']<=0:raise ValueError('cotação inválida')
-        self.pending={k:quote[k] for k in required};self.pending['source_family_count']=quote.get('source_family_count');self.pending['exact_variant']=quote.get('exact_variant');self.save()
+        self.pending={k:quote[k] for k in required};self.pending['source_family_count']=quote.get('source_family_count');self.pending['exact_variant']=quote.get('exact_variant');self.pending['phase']='prepared';self.save()
+    def mark_sent(self):
+        if not self.pending or self.pending.get('phase')!='prepared':raise ValueError('venda não preparada ou já enviada')
+        self.pending['phase']='sent_pending';self.save()
+    def cancel_prepared(self):
+        if self.pending and self.pending.get('phase')=='prepared':self.pending=None;self.save();return True
+        return False
     def reconcile(self,item_id,count,silver,scope='dialog'):
         p=self.pending
         if not p:return True

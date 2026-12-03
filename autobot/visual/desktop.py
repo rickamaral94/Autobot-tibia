@@ -150,6 +150,12 @@ class WindowDesktop:
         self._mouse.position=(frame.window['x']+x,frame.window['y']+y)
         self._check(frame,cancel,x,y)
 
+    def scroll(self,frame,x,y,ticks,cancel):
+        if isinstance(ticks,bool) or not isinstance(ticks,int) or not 0<abs(ticks)<=12:raise ValueError('rolagem inválida')
+        self._check(frame,cancel,x,y);self._ensure_input()
+        self._mouse.position=(frame.window['x']+x,frame.window['y']+y)
+        self._check(frame,cancel,x,y);self._mouse.scroll(0,ticks)
+
     def press(self,frame,key,cancel):
         if key not in {'q','w','e','r','d','f','1','2','space','esc','i'}:raise ValueError('tecla não permitida')
         self._check(frame,cancel);self._ensure_input()

@@ -40,3 +40,14 @@ O terceiro relatório de 02/12/2026 mostra sete entradas de montaria. A leitura 
 Os testes acrescentados cobrem prioridade da carga a pé, retorno com inventário parcial, objetivo persistente na cidade, transição única de montaria, substituição de carga incorreta do modelo, ferramentas próprias, tier limitado à ferramenta, preparação de set, transporte para uma área após a venda e travessia permitida com carga alta. Casos de transação verificam mudança da cotação, item incorreto, quantidade e prata, persistência após reinício e ausência de reenvio de resultado incerto. A grade de inventário precisa de bordas periódicas; ruído não comprova slots. A interface do mercado tem limite para interações sem avanço.
 
 Os ensaios de domínio e interfaces sintéticas não demonstram reconhecimento de uma mochila real completa nem execução de uma rota e venda de ponta a ponta no jogo. Páginas de inventário fora da área visível não são roladas automaticamente nesta versão. Sem inspeção completa, coleta/caça permanecem bloqueadas; retorno com carga alta ainda é permitido e matérias-primas podem ser identificadas na lista do mercado. As imagens e os relatórios privados não fazem parte do repositório.
+
+
+## Execução por tarefas 1.2.0
+
+Os relatórios 4 e 5 mostram sessões distintas que abortam após ler 243% de carga e antes da primeira entrada; o relatório 6 repete a sessão do 5. A causa registrada é a proposta wait ao procurar o controle de montaria. A versão separa localização, estado desejado e retorno observado, e escolhe o objetivo antes dessa dependência.
+
+A regressão local examina os candidatos geométricos nas imagens privadas dos relatórios 3 a 6, sem enviar entrada e sem publicar as imagens. A suíte usa ainda uma imagem sintética de barra de controles e sensores de texto para verificar o executor real de montaria, bloqueando qualquer chamada de decisão ao modelo nesse caminho.
+
+`scripts/smoke_autonomy_windows.py` acrescenta um ensaio nativo que não substitui a função de montar: o controle recebe hover/mouse reais, abre tooltip, passa pelo Windows.Media.Ocr, muda o estado após clique e precisa ser confirmado. O ensaio exige montar uma vez, não repetir quando já montado, desmontar e bloquear inputs após cancelar. A janela tem o título permitido, mas é sintética; não é um cliente do Albion.
+
+Outros casos incluem início com carga alta sem auditoria bloqueante, rolagem até o topo, páginas com sobreposição, contagem sem duplicação, página de origem de equipamento, venda ainda não enviada versus enviada, mudança de região, animação de avatar sem deslocamento e translação coerente de cenário. Esses ensaios não substituem os marcos de jogo do plano aprovado.

@@ -39,6 +39,8 @@ jobs:
         run: python scripts/smoke_ocr_windows.py
       - name: Verify native visual capture and targeted input
         run: python scripts/smoke_visual_windows.py
+      - name: Verify closed-loop mount task with native OCR and physical input
+        run: python scripts/smoke_autonomy_windows.py
       - name: Build self-contained Windows executable
         run: python scripts/build_windows.py
       - name: Verify frozen runtime, data persistence and GUI

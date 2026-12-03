@@ -104,7 +104,7 @@ def test_mount_has_desired_state_and_one_pending_transition_independent_of_anima
 def test_sale_journal_survives_restart_and_requires_exact_item_quantity_and_net_money(tmp_path):
     path=tmp_path/'sale.json';j=SaleJournal(path)
     quote={'item_id':'T3_WOOD','quantity':20,'source_count':25,'unit_price':100,'net_silver':1800,'silver_before':1000}
-    j.begin(quote);r=SaleJournal(path)
+    j.begin(quote);j.mark_sent();r=SaleJournal(path)
     with pytest.raises(ValueError):r.begin(quote)
     assert not r.reconcile('T3_ORE',5,2800)
     assert not r.reconcile('T3_WOOD',5,1000)
@@ -174,9 +174,19 @@ def test_named_tree_tier_comes_from_literal_species_not_biome(knowledge):
 def test_inventory_grid_requires_repeated_borders_instead_of_random_texture():
     from PIL import Image,ImageDraw
     g=InventoryGeometry(header=Rect(x=50,y=10,w=100,h=40),bag=Rect(x=100,y=100,w=600,h=600),columns=4,rows=4,
-        head=None,armor=None,shoes=None,mainhand=None,silver=None,more_below=False)
+        head=None,armor=None,shoes=None,mainhand=None,silver=None,more_below=False,scrollbar=None)
     im=Image.new('RGB',(1000,1000),(35,35,35));draw=ImageDraw.Draw(im)
     for p in range(100,701,150):
         draw.line((p,100,p,700),fill=(160,160,160),width=3);draw.line((100,p,700,p),fill=(160,160,160),width=3)
     assert len(grid_cells(g,np.asarray(im)))==16
     with pytest.raises(ValueError,match='grade regular'):grid_cells(g,np.random.default_rng(43).integers(0,256,(1000,1000,3),dtype=np.uint8))
+
+
+def test_stale_but_previously_complete_bag_returns_and_resource_gain_needs_a_new_complete_audit(knowledge):
+    from autobot.autonomy import resource_gains
+    before=equipment(knowledge);before.items.append(owned(knowledge,'T3_WOOD',count=10));before.fresh=False
+    d=Director(Settings(),knowledge);d.load({'load_percent':243});d.inventory=before
+    assert d.assess(before,'Yew Wood',100).purpose=='sell'
+    after=equipment(knowledge);after.items.append(owned(knowledge,'T3_WOOD',count=30))
+    assert resource_gains(before,after,knowledge)=={'T3_WOOD':20}
+    after.complete=False;assert resource_gains(before,after,knowledge)=={}

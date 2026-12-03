@@ -78,7 +78,7 @@ def _enlarge(a,scale=5):
 
 class CriticalReader:
     def __init__(self,reader=None):self.reader=reader or WindowsOcr()
-    def read(self,image):
+    def read(self,image,read_mount=True):
         h,w=image.shape[:2]
         status=image[int(h*.035):max(int(h*.105),int(h*.035)+8),int(w*.70):int(w*.84),:3]
         raw=self.reader.read(_enlarge(status));a=status.astype(float)
@@ -111,7 +111,7 @@ class CriticalReader:
             if agreed:effective=max(agreed)
         if rp and foot is None and effective is not None and max(rp)>effective:effective=None
         bottom=image[int(h*.86):int(h*.945),int(w*.255):int(w*.60),:3]
-        tooltip=self.reader.read(_enlarge(bottom,2)).text
+        tooltip=self.reader.read(_enlarge(bottom,2)).text if read_mount else ''
         return {'load_percent':effective,'on_foot_load':foot,'current_load':current,'mounted':mount_state(tooltip),
                 'load_text':raw.text,'grayscale_load_text':grayscale_text,'red_load_text':red_text,'green_load_text':green_text,'mount_text':tooltip,
                 'backend':self.reader.backend,'load_confirmed':effective is not None,'mount_confirmed':mount_state(tooltip) is not None}

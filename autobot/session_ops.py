@@ -6,26 +6,41 @@ import copy
 import re
 import time
 import numpy as np
-from pydantic import Field
+from pydantic import Field,model_validator
 from .contracts import Wire,SceneRead
 from .models import Rect
 from .autonomy import Inventory,OwnedItem,ItemResolver
 from .ocr import CriticalReader,normal,percentages
 from .llm import image_payload
 from .vision import crop,distance
-from .errors import InputCancelled,InputFocusLost
+from .errors import InputCancelled,InputFocusLost,WaitingForGame
+from .tasks import RecoverableTask
 
 class InventoryGeometry(Wire):
     header:Rect
     bag:Rect
     columns:int=Field(ge=1,le=12)
-    rows:int=Field(ge=1,le=12)
+    rows:int=Field(ge=1,le=30)
     head:Rect|None
     armor:Rect|None
     shoes:Rect|None
     mainhand:Rect|None
     silver:Rect|None
     more_below:bool|None
+    scrollbar:Rect|None
+
+class ScrollState(Wire):
+    track:Rect
+    thumb:Rect
+    confidence:float=Field(ge=0,le=1)
+    @model_validator(mode='after')
+    def contained(self):
+        a,b=self.track,self.thumb
+        if not(a.x<=b.x and a.y<=b.y and b.x+b.w<=a.x+a.w and b.y+b.h<=a.y+a.h):raise ValueError('marcador fora da barra de rolagem')
+        if a.h<=b.h or a.w>70:raise ValueError('barra sem percurso de rolagem')
+        return self
+    @property
+    def fraction(self):return (self.thumb.y-self.track.y)/(self.track.h-self.thumb.h)
 
 class TextRegion(Wire):
     region:Rect
@@ -64,8 +79,11 @@ class SessionOps:
     def __init__(self,agent,client,desktop,source,cancel,reader=None):
         self.agent=agent;self.client=client;self.desktop=desktop;self.source=source;self.cancel=cancel
         self.critical_reader=CriticalReader(reader);self.reader=self.critical_reader.reader;self.resolver=ItemResolver(agent.knowledge)
-        self.client.last_trace=[];self.item_cache={};self.geometry=None;self.last_survey=None;self.inventory_open=False
-    def state(self,phase,note):self.agent._state(phase,note)
+        self.client.last_trace=[];self.item_cache={};self.geometry=None;self.last_survey=None;self.inventory_open=False;self.mount_control=None;self.mount_window=None;self.mount_state=None;self.mount_checked_at=0;self.page_positions=[];self.last_native_zone=None
+    def state(self,phase,note):
+        self.agent._state(phase,note)
+        name={'assessing':'assessment','auditing_inventory':'inventory','selling':'market','checking_mount':'mount'}.get(phase)
+        if name:self.agent.tasks.stage(name,'observing',note)
     def frame(self):
         if self.cancel.is_set():raise InputCancelled('operação de interface cancelada')
         if time.monotonic()>=self.agent.business_deadline or self.agent.actions>=self.agent.settings.max_actions:raise ValueError('Limite configurado de tempo ou ações atingido durante a operação de interface.')
@@ -75,56 +93,91 @@ class SessionOps:
     def hover(self,box,wait=.5):
         f,seq=self.frame()
         with self.agent.input_lock:self.desktop.hover(f,*f.client_point(box.x+box.w//2,box.y+box.h//2),self.cancel)
-        self.pause(wait);f,_=self.source.get(after=seq);self.agent._keep_frame(f);return f
+        self.pause(wait)
+        # Uma captura em voo pode publicar seq nova com pixels anteriores ao hover.
+        # Exige que o início da captura seja posterior ao tempo de estabilização.
+        not_before=time.monotonic()
+        for _ in range(8):
+            f,seq=self.source.get(after=seq)
+            if f.captured_at>=not_before:self.agent._keep_frame(f);return f
+        raise RecoverableTask('perception','Nenhum quadro capturado após o hover; renovar a observação sem clicar.')
     def key(self,key,note):
         f,_=self.frame()
         with self.agent.input_lock:self.desktop.press(f,key,self.cancel);self.agent.actions+=1
         self.agent.event('business_action_sent',note,action='key',key=key);self.pause(.7)
-    def click(self,box,label=None,note='Clique de interface conferido.',reference=None):
+    def click(self,box,label=None,note='Clique de interface conferido.',reference=None,before_input=None):
         f,_=self.frame()
         if reference is not None and (f.window!=reference.window or time.monotonic()-reference.captured_at>45 or distance(crop(f.image,box),crop(reference.image,box))>.12):raise InputFocusLost('interface mudou antes da confirmação')
         if label:
             text=self.read_box(f,box)
             if normal(label)!=normal(text):raise ValueError('o texto do botão mudou antes do clique')
-        with self.agent.input_lock:self.desktop.click(f,*f.client_point(box.x+box.w//2,box.y+box.h//2),'left',self.cancel);self.agent.actions+=1
+        with self.agent.input_lock:
+            if self.cancel.is_set():raise InputCancelled('clique de interface cancelado')
+            if before_input:before_input()
+            self.desktop.click(f,*f.client_point(box.x+box.w//2,box.y+box.h//2),'left',self.cancel);self.agent.actions+=1
         self.agent.event('business_action_sent',note,action='click',region=box.model_dump());self.pause(.6)
     def ui_text(self,frame):
         a=frame.image.copy();h,w=a.shape[:2];a[int(h*.55):,:int(w*.28)]=[30,30,30]
         return self.reader.read(a).text
-    def ensure_mount(self,target,director):
-        from .contracts import MountPlan
-        self.state('checking_mount','Confirmando a montaria para o objetivo atual…')
-        f,_=self.frame();h,w=f.image.shape[:2];left,top=int(w*.23),int(h*.84);cw=int(w*.78)-left;ch=h-top
-        plan=self.client._generate([image_payload(f.image[top:h,left:left+cw])],
-            'Locate the mount/dismount horse/saddle button, commonly labeled A, at the left of this ability-bar CROP. '
-            'Return mount with an actual click point and observed box in 0..1000 CROP coordinates, or wait if not visible. Never choose a weapon, boot or lightning icon.',MountPlan,'inspect_mount_control',self.cancel)
-        if plan.action!='mount':raise ValueError('controle de montaria não localizado para inspeção')
-        x=round((left+plan.click_x*cw/1000)*1000/w);y=round((top+plan.click_y*ch/1000)*1000/h)
+    def _inspect_mount(self,box):
         from .ocr import mount_state
-        def inspect():
-            self.hover(Rect(x=110,y=80,w=20,h=20),.15)
-            current,seq=self.frame()
-            with self.agent.input_lock:self.desktop.hover(current,*current.client_point(x,y),self.cancel)
-            self.pause(.55);current,_=self.source.get(after=seq);self.agent._keep_frame(current)
-            critical=self.critical_reader.read(current.image);self.agent.critical=critical;director.load(critical);director.mount_observed(critical['mounted'])
-            return critical['mounted'],current
-        state,reference=inspect()
-        if state is None:raise ValueError('Montar/Desmontar não legível no tooltip; nenhum toggle enviado')
-        if state==target:
-            self.agent.mount_proof=state;self.agent.mount_proof_at=time.monotonic();return
-        allowed,note=director.mount_allowed(state,target)
-        if not allowed:raise ValueError(note)
-        director.last_mount_box=Rect(x=max(1,x-5),y=max(1,y-5),w=10,h=10)
+        # A posição do tooltip depende da interface: lê apenas o texto novo após hover.
+        base=self.hover(Rect(x=100,y=200,w=20,h=20),.1)
+        old={normal(line) for line in self.ui_text(base).splitlines()}
+        current=self.hover(box,.45)
+        added='\n'.join(line for line in self.ui_text(current).splitlines() if normal(line) not in old)
+        state=mount_state(added)
+        self.agent.event('control_probe','Texto comparado em capturas posteriores ao hover.',region=box.model_dump(),before='\n'.join(sorted(old))[:600],added=added[:600],mounted=state)
+        if state is not None:
+            self.mount_control=box;self.mount_window=current.window;self.mount_state=state;self.mount_checked_at=time.monotonic()
+            self.agent.mount_proof=state;self.agent.mount_proof_at=self.mount_checked_at
+            self.agent.critical.update(mounted=state,mount_confirmed=True,mount_text=added,mount_source='hover_text')
+            self.agent.event('control_observed','Montaria identificada por tooltip novo após hover.',region=box.model_dump(),mounted=state,text=added[:300],source='fresh_hover_ocr')
+        return state,current
+    def ensure_mount(self,target,director):
+        from .anchors import ability_controls
+        self.state('checking_mount','Conferindo o estado da montaria por texto, sem alternar às cegas…')
+        runtime=self.agent.tasks;runtime.stage('mount','observing','Localizando e inspecionando o controle da montaria.',desired=target)
+        f,_=self.frame()
+        if self.mount_window==f.window and self.mount_state==target and director.mount_pending is None and time.monotonic()-self.mount_checked_at<12:
+            director.mount_observed(target);return True
+        candidates=[]
+        if self.mount_control and self.mount_window==f.window:candidates.append(self.mount_control)
+        candidates.extend(c.region for c in ability_controls(f.image) if c.region not in candidates)
+        if not candidates:
+            # O modelo só localiza uma região; não decide montar/desmontar.
+            try:candidates.append(self.region('the visible horse/saddle mount control at the ability bar; include its center, not the player or a weapon','mount_region'))
+            except (InputCancelled,InputFocusLost,WaitingForGame):raise
+            except ValueError:pass
+        observed=None;reference=None;box=None
+        for box in candidates[:14]:
+            try:observed,reference=self._inspect_mount(box)
+            except (InputCancelled,InputFocusLost,WaitingForGame,RecoverableTask):raise
+            except ValueError:continue
+            if observed is not None:break
+        if observed is None:
+            raise RecoverableTask('mount','Nenhum tooltip Montar/Desmontar confirmado; renovar captura e procurar os controles novamente.')
+        director.load(self.agent.critical);director.mount_observed(observed)
+        if observed==target:
+            runtime.confirmed('mount','Montaria já está no estado necessário.',mounted=target);return True
+        if director.mount_pending is not None:
+            # Pode ter havido animação, mas uma tentativa anterior nunca vira outro toggle.
+            raise RecoverableTask('mount','Mudança anterior da montaria ainda sem confirmação. Apenas observar; não reenviar.')
+        allowed,note=director.mount_allowed(observed,target)
+        if not allowed:raise RecoverableTask('mount',note)
+        director.last_mount_box=box
+        f,_=self.frame()
+        if f.window!=reference.window or distance(crop(f.image,box),crop(reference.image,box))>.12:raise RecoverableTask('mount','Controle mudou antes da entrada; reler.')
         with self.agent.input_lock:
-            self.desktop.click(reference,*reference.client_point(x,y),'left',self.cancel);self.agent.actions+=1;director.mount_sent(target)
-        self.agent.event('mount_transition_sent','Solicitar uma única mudança de montaria.',mounted_before=state,desired=target)
-        until=time.monotonic()+12
-        while time.monotonic()<until:
-            self.pause(.3);state,_=inspect()
-            if state==target:
-                self.agent.mount_proof=state;self.agent.mount_proof_at=time.monotonic()
-                self.agent.event('mount_state_confirmed','Estado desejado confirmado pelo tooltip.',mounted=state);return
-        raise ValueError('A mudança da montaria não foi confirmada. O botão não foi repetido.')
+            self.desktop.click(f,*f.client_point(box.x+box.w//2,box.y+box.h//2),'left',self.cancel);self.agent.actions+=1;director.mount_sent(target)
+        runtime.sent('mount','Uma mudança enviada; aguardando tooltip do estado desejado.',desired=target)
+        self.agent.event('mount_transition_sent','Solicitar uma única mudança de montaria.',mounted_before=observed,desired=target)
+        for _ in range(10):
+            self.pause(.35);observed,_=self._inspect_mount(box);director.mount_observed(observed)
+            if observed==target:
+                runtime.confirmed('mount','Estado desejado confirmado pelo tooltip.',mounted=target)
+                self.agent.event('mount_state_confirmed','Estado desejado confirmado pelo tooltip.',mounted=target);return True
+        raise RecoverableTask('mount','Mudança da montaria sem retorno confirmado. Continuar observando, sem repetir o clique.')
     def read_box(self,frame,box):
         a=crop(frame.image,box);im=__import__('PIL.Image',fromlist=['Image']).fromarray(a)
         return self.reader.read(np.asarray(im.resize((max(128,a.shape[1]*3),max(64,a.shape[0]*3))))).text.strip()
@@ -133,15 +186,22 @@ class SessionOps:
         plan=self.client._generate([image_payload(f.image)],'Locate ONLY '+purpose+'. Return the tight observed rectangle in 0..1000 whole-image coordinates and confidence; no invented region.',TextRegion,stage,self.cancel)
         if plan.confidence<.9:raise ValueError('campo de interface sem localização confiável: '+purpose)
         return plan.region
+    def read_zone(self,image):
+        from .navigation import zone_from_text
+        h,w=image.shape[:2];area=image[int(h*.58):,int(w*.64):]
+        value=zone_from_text(self.reader.read(area).text,self.agent.knowledge)
+        self.last_native_zone=value
+        return value
     def survey(self):
         f,_=self.frame();self.state('assessing','Lendo carga e situação atual antes de escolher uma atividade…')
-        critical=self.critical_reader.read(f.image);self.agent.critical=critical
+        critical=self.critical_reader.read(f.image,read_mount=False);self.agent.critical=critical
         scene=self.client._generate([image_payload(f.image)],'Read connected player, current/max HP, region name and zone diamond. Unknown=null. Do not infer energy or load. No actions.',SceneRead,'startup_scene',self.cancel)
         if scene.scene!='playing' or scene.player_alive is not True or scene.confidence<.9:raise ValueError('personagem conectado/vivo não confirmado na avaliação inicial')
         from .contracts import NavigationPlan,compose
         observation=compose(scene,NavigationPlan(action='wait',click_x=0,click_y=0,box_left=0,box_top=0,box_width=1,box_height=1,confidence=scene.confidence,reason='Avaliação inicial.'))
         with self.agent.health_lock:self.agent.guard.calibrate(observation,f)
-        self.last_survey={'zone':scene.zone_name,'hp':100*scene.hp_current/scene.hp_max if scene.hp_current is not None and scene.hp_max is not None and scene.vitals_confidence>=.9 else None,'critical':critical}
+        zone=self.read_zone(f.image) or scene.zone_name
+        self.last_survey={'zone':zone,'hp':100*scene.hp_current/scene.hp_max if scene.hp_current is not None and scene.hp_max is not None and scene.vitals_confidence>=.9 else None,'critical':critical}
         self.agent.event('startup_survey','Situação inicial lida; ainda sem escolha de trabalho.',survey=self.last_survey)
         return self.last_survey
     def audit(self):
@@ -154,11 +214,73 @@ class SessionOps:
         self.inventory_open=True
         g=self.client._generate([image_payload(f.image)],
             'Read the OPEN INVENTORY geometry. All coordinates 0..1000 whole image. header is its title area, bag is EXACTLY the rectangular visible item-slot grid, with actual columns/rows. '
-            'Return equipment slot rectangles for head, armor, shoes, mainhand and silver amount; null when not visible. more_below=true if inventory scrollbar is not at bottom, false only when all bag rows are visible. '
+            'Return equipment slot rectangles for head, armor, shoes, mainhand and silver amount; null when not visible. scrollbar is the visible scrollbar track or null if there is none. more_below=true if more rows are below, false only when confirmed. '
             'Do not identify items from icons. No narration.',InventoryGeometry,'inventory_geometry',self.cancel)
-        self.geometry=g;cells=grid_cells(g,f.image)
+        self.geometry=g;self.page_positions=[]
+        scroll=None
+        if g.scrollbar is not None or g.more_below is not False:
+            scroll=self.scroll_state()
+            for _ in range(4):
+                if scroll.fraction<=.02:break
+                self.scroll(12);scroll=self.scroll_state()
+            if scroll.fraction>.02:raise RecoverableTask('inventory','Não foi possível confirmar o topo da mochila.')
+        from .paging import BagPages,PageOverlapError
+        pages=BagPages();merged=Inventory(complete=True);known={};at_bottom=g.scrollbar is None and g.more_below is False
+        for page in range(24):
+            f=self.hover(g.header,.15);part=self._audit_page(g,f)
+            self.page_positions.append(scroll.fraction if scroll else 0)
+            cells=grid_cells(g,f.image);by_box={tuple(o.box.model_dump().values()):o for o in part.items if o.equipped_slot is None}
+            rows=[]
+            for row in range(g.rows):
+                items=[by_box.get(tuple(b.model_dump().values())) for b in cells[row*g.columns:(row+1)*g.columns]]
+                rows.append(tuple((o.family,o.exact_id,o.count) if o else None for o in items))
+            try:offset=pages.append(rows)
+            except PageOverlapError as exc:
+                merged.complete=False;self.agent.event('inventory_page_uncertain',str(exc));break
+            if page==0:merged.items=[o for o in part.items if o.equipped_slot];merged.equipment_slots=part.equipment_slots
+            for row in range(g.rows):
+                for col in range(g.columns):
+                    box=cells[row*g.columns+col];o=by_box.get(tuple(box.model_dump().values()))
+                    if o:
+                        index=(offset+row)*g.columns+col
+                        if index not in known:o.page=page;o.bag_index=index;known[index]=o
+            merged.complete=merged.complete and part.complete;merged.silver=part.silver;merged.load_percent=part.load_percent
+            if scroll is None:break
+            scroll=self.scroll_state();at_bottom=scroll.fraction>=.98
+            if at_bottom:break
+            old=scroll.fraction;self.scroll(-1);scroll=self.scroll_state()
+            if scroll.fraction<=old:
+                merged.complete=False;self.agent.event('inventory_page_uncertain','A rolagem não avançou até a próxima página.');break
+        merged.items.extend(known.values());merged.complete=merged.complete and at_bottom
+        self.agent.event('inventory_audit','Inventário inspecionado com páginas sobrepostas.',complete=merged.complete,pages=len(self.page_positions),
+            items=[{**asdict(o),'box':o.box.model_dump()} for o in merged.items],silver=merged.silver)
+        return merged
+    def scroll(self,ticks):
+        if not self.geometry:raise ValueError('mochila ainda sem região identificada')
+        box=self.geometry.bag;f,_=self.frame()
+        with self.agent.input_lock:self.desktop.scroll(f,*f.client_point(box.x+box.w//2,box.y+box.h//2),ticks,self.cancel);self.agent.actions+=1
+        self.agent.event('business_action_sent','Rolar a mochila para inspecionar itens.',action='scroll',ticks=ticks);self.pause(.35)
+    def scroll_state(self):
+        f,_=self.frame()
+        value=self.client._generate([image_payload(f.image)],
+            'Locate the vertical scrollbar TRACK and its movable THUMB belonging ONLY to the open bag item grid. Whole-image coordinates 0..1000. Do not invent a track from a minimap, item or equipment slot. All fields required.',ScrollState,'inventory_scroll',self.cancel)
+        if value.confidence<.95:raise RecoverableTask('inventory','Barra de rolagem da mochila não confirmada.')
+        bag=self.geometry.bag
+        if not bag.x+bag.w-50<=value.track.x<=bag.x+bag.w+100:raise RecoverableTask('inventory','Barra de rolagem fora da lateral da mochila.')
+        return value
+    def reveal_page(self,page):
+        if len(self.page_positions)<=1:return
+        if not 0<=page<len(self.page_positions):raise ValueError('página do equipamento desconhecida')
+        target=self.page_positions[page]
+        for _ in range(40):
+            current=self.scroll_state().fraction
+            if abs(current-target)<=.015:return
+            self.scroll(1 if current>target else -1)
+        raise RecoverableTask('inventory','Página de origem não reencontrada; nenhum equipamento foi arrastado.')
+    def _audit_page(self,g,f):
+        cells=grid_cells(g,f.image)
         slots={s:getattr(g,s) for s in ('head','armor','shoes','mainhand') if getattr(g,s) is not None}
-        result=Inventory(equipment_slots=slots,complete=g.more_below is False)
+        result=Inventory(equipment_slots=slots,complete=True)
         targets=[(slot,box) for slot,box in slots.items()]+[(None,box) for box in cells]
         unknown=[]
         for index,(slot,box) in enumerate(targets):
@@ -193,7 +315,6 @@ class SessionOps:
         result.complete=result.complete and not unknown
         if g.silver:result.silver=literal_integer(self.read_box(f,g.silver))
         result.load_percent=self.agent.critical.get('load_percent')
-        self.agent.event('inventory_audit','Inventário inspecionado por tooltips e catálogo.',complete=result.complete,items=[{**asdict(o),'box':o.box.model_dump()} for o in result.items],unknown=unknown,more_below=g.more_below,silver=result.silver)
         return result
     def stack_count(self,frame,box,item):
         q=Rect(x=box.x+round(box.w*.3),y=box.y+round(box.h*.6),w=max(1,round(box.w*.7)),h=max(1,round(box.h*.4)))
@@ -208,6 +329,7 @@ class SessionOps:
         if re.search(r'\b(inventario|inventory)\b',normal(self.ui_text(f))):self.key('i','Fechar inventário após inspeção.')
         self.inventory_open=False
     def equip(self,change):
+        self.reveal_page(change.get('source_page',0))
         source=Rect.model_validate(change['source']);dest=Rect.model_validate(change['destination'])
         inspected=self.hover(source);r=self.resolver.resolve(self.ui_text(inspected))
         if not r or r['family']!=change['family']:raise ValueError('o equipamento de origem não foi reconfirmado')
@@ -220,6 +342,7 @@ class SessionOps:
         self.pause(.7);f=self.hover(dest);observed=self.resolver.resolve(self.ui_text(f))
         if not observed or observed['family']!=change['family']:raise ValueError('equipamento não confirmado no slot; não repetir arraste')
         self.agent.journal.acknowledge()
+        self.agent.tasks.confirmed('equipment','Peça própria confirmada no slot correto.',family=change['family'],slot=change['slot'])
         self.agent.event('equipment_confirmed','Peça confirmada no slot de destino.',family=change['family'],slot=change['slot'])
 
 class MinimapMarker(Wire):
