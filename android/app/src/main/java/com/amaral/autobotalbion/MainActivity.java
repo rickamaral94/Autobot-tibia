@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
     private void render(){Session s=Session.INSTANCE;status.setText(s.status);detail.setText(s.detail);counters.setText("Quadros lidos: "+s.frames+" · Gestos enviados: "+s.gestures+" · Resultados confirmados: "+s.confirmed);}
     private void shareReport(){
         try{if(Session.INSTANCE.report==null){Toast.makeText(this,"Inicie um teste primeiro.",Toast.LENGTH_SHORT).show();return;}
-            Session.INSTANCE.report.export(this);Uri uri=Uri.parse("content://"+getPackageName()+".reports/report.zip");Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM,uri).setClipData(ClipData.newRawUri("relatório",uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(send,"Exportar relatório do Autobot"));
+            Session.INSTANCE.report.export(this);Uri uri=Uri.parse("content://"+getPackageName()+".reports/report.zip");Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newRawUri("relatório",uri));startActivity(Intent.createChooser(send,"Exportar relatório do Autobot"));
         }catch(Exception e){Toast.makeText(this,"Falha ao exportar: "+e.getMessage(),Toast.LENGTH_LONG).show();}
     }
     @Override protected void onResume(){super.onResume();Session.INSTANCE.activity=getClass().getName();Session.INSTANCE.add(refresh);render();}

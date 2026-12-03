@@ -12,8 +12,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class FrameAnalyzer implements AutoCloseable {
     private final KnowledgeStore knowledge;
-    public FrameAnalyzer(android.content.Context context) throws java.io.IOException,JSONException { knowledge=new KnowledgeStore(context); }
-    private final TextRecognizer recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+    private final TextRecognizer recognizer;
+    public FrameAnalyzer(android.content.Context context) throws java.io.IOException,JSONException { knowledge=new KnowledgeStore(context);recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS); }
     private final AtomicBoolean busy=new AtomicBoolean();
     private long lastFrameSave=0;
     private boolean testSent=false,testPending=false,testConfirmed=false;
@@ -21,7 +21,10 @@ public final class FrameAnalyzer implements AutoCloseable {
         if(!busy.compareAndSet(false,true))return false;
         Session s=Session.INSTANCE;
         if(black(bitmap)){s.update("Captura preta","O conteúdo não está disponível nesta captura. Nenhum gesto será enviado.");finish(bitmap);return true;}
-        recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener(text->{
+        com.google.android.gms.tasks.Task<Text> recognition;
+        try{recognition=recognizer.process(InputImage.fromBitmap(bitmap,0));}
+        catch(RuntimeException error){if(s.active && token==s.token)s.update("Falha de OCR",error.toString());finish(bitmap);return true;}
+        recognition.addOnSuccessListener(text->{
             if(!s.active || token!=s.token || epoch!=s.epoch)return;
             s.frames++;
             String raw=text.getText();String normal=Evidence.normal(raw);
@@ -44,7 +47,7 @@ public final class FrameAnalyzer implements AutoCloseable {
             }else{
                 s.update("Plano: "+plan.goal().name(),plan.reason()+" Executor mobile de coleta/caça/venda ainda não validado; sem toques no jogo.");
             }
-        }).addOnFailureListener(error->s.update("Falha de OCR",error.getMessage()==null?error.toString():error.getMessage()))
+        }).addOnFailureListener(error->{if(s.active && token==s.token)s.update("Falha de OCR",error.getMessage()==null?error.toString():error.getMessage());})
           .addOnCompleteListener(task->finish(bitmap));
         return true;
     }

@@ -15,7 +15,7 @@ public final class DiagnosticActivity extends Activity {
         private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);private RectF target=new RectF();private boolean touched=false;
         Surface(){super(DiagnosticActivity.this);setContentDescription("Tela sintética de diagnóstico do Autobot");}
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);c.drawColor(Color.rgb(22,40,31));float w=getWidth(),h=getHeight();
+            super.onDraw(c);postInvalidateDelayed(400);c.drawColor(Color.rgb(22,40,31));float w=getWidth(),h=getHeight();
             p.setTextSize(Math.min(w/17,42));p.setColor(Color.WHITE);c.drawText("TESTE DO AUTOBOT",w*.08f,h*.22f,p);
             c.drawText("VIDA 1000/1000",w*.08f,h*.31f,p);c.drawText("CARGA 243%",w*.08f,h*.39f,p);
             target.set(w*.18f,h*.48f,w*.82f,h*.67f);p.setColor(Color.rgb(55,95,70));c.drawRoundRect(target,18,18,p);

@@ -23,6 +23,8 @@ public final class CaptureService extends Service {
     private FrameAnalyzer analyzer;
     private boolean closing=false;
     private volatile int width,height;
+    private int requestedWidth,requestedHeight;
+    private String stableScope="";private long scopeSince=0;
     private long lastAccepted=0;
     private final Runnable tick=new Runnable(){public void run(){if(!closing && reader!=null){frame(reader);if(handler!=null)handler.postDelayed(this,950);}}};
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
@@ -49,6 +51,7 @@ public final class CaptureService extends Service {
             DisplayMetrics metrics=metrics();width=metrics.widthPixels;height=metrics.heightPixels;
             reader=newReader(width,height);
             display=projection.createVirtualDisplay("AutobotAlbion",width,height,metrics.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,handler);
+            handler.post(()->{if(requestedWidth>0)resize(requestedWidth,requestedHeight);});
             handler.postDelayed(tick,1000);
             Session.INSTANCE.update("Captura iniciada","Aguardando o Albion em primeiro plano ou a tela de teste.");
         }catch(Exception e){Session.INSTANCE.stop("Falha ao iniciar captura: "+e.getMessage());stopSelf();}
@@ -57,7 +60,9 @@ public final class CaptureService extends Service {
     private DisplayMetrics metrics(){DisplayMetrics m=new DisplayMetrics();getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(m);return m;}
     private ImageReader newReader(int w,int h){ImageReader r=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,3);r.setOnImageAvailableListener(this::frame,handler);return r;}
     private void resize(int w,int h){
-        if(closing || display==null || w<=0 || h<=0 || w==width && h==height)return;
+        if(closing || w<=0 || h<=0)return;
+        if(display==null){requestedWidth=w;requestedHeight=h;return;}
+        if(w==width && h==height)return;
         ImageReader old=reader;reader=newReader(w,h);width=w;height=h;Session.INSTANCE.epoch++;
         display.resize(w,h,metrics().densityDpi);display.setSurface(reader.getSurface());old.close();
         Session.INSTANCE.report.event("geometry_changed",w+"x"+h+"; decisões antigas descartadas.");
@@ -69,7 +74,10 @@ public final class CaptureService extends Service {
             if(now-lastAccepted<900)return; // mantém o último quadro disponível para o próximo tick
             image=source.acquireLatestImage();if(image==null)return;
             if(!s.active || !s.contentVisible)return;
-            AlbionAccessibilityService control=AlbionAccessibilityService.connected;if(control==null || control.foregroundBounds()==null || !s.allowedForeground())return;
+            AlbionAccessibilityService control=AlbionAccessibilityService.connected;if(control==null || control.foregroundBounds()==null || !s.allowedForeground()){stableScope="";return;}
+            String currentScope=s.foreground+":"+s.activity;
+            if(!currentScope.equals(stableScope)){stableScope=currentScope;scopeSince=now;return;}
+            if(now-scopeSince<1000)return; // descarta buffers anteriores à entrada no aplicativo autorizado
             Image.Plane plane=image.getPlanes()[0];ByteBuffer buffer=plane.getBuffer();int pixel=plane.getPixelStride(),stride=plane.getRowStride();
             if(pixel!=4)throw new IllegalStateException("Formato de captura não suportado.");
             Bitmap padded=Bitmap.createBitmap(stride/pixel,image.getHeight(),Bitmap.Config.ARGB_8888);padded.copyPixelsFromBuffer(buffer);

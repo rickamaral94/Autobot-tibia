@@ -57,6 +57,6 @@ public final class AlbionAccessibilityService extends AccessibilityService {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=40;wm.addView(overlay,p);
         }
     }
-    @Override public void onInterrupt(){Session.INSTANCE.stop("Serviço de acessibilidade interrompido.");}
-    @Override public void onDestroy(){Session.INSTANCE.remove(refresh);Session.INSTANCE.stop("Acessibilidade desconectada.");if(overlay!=null){getSystemService(WindowManager.class).removeView(overlay);overlay=null;}if(connected==this)connected=null;super.onDestroy();}
+    @Override public void onInterrupt(){Session.INSTANCE.stop("Serviço de acessibilidade interrompido.");stopService(new android.content.Intent(this,CaptureService.class));}
+    @Override public void onDestroy(){Session.INSTANCE.remove(refresh);Session.INSTANCE.stop("Acessibilidade desconectada.");stopService(new android.content.Intent(this,CaptureService.class));if(overlay!=null){getSystemService(WindowManager.class).removeView(overlay);overlay=null;}if(connected==this)connected=null;super.onDestroy();}
 }
