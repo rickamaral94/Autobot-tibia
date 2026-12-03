@@ -28,9 +28,16 @@ public final class CaptureGestureTest {
         UiObject2 start=device.wait(Until.findObject(By.text("Testar captura e toque")),10000);assertNotNull(start);start.click();
         device.wait(Until.findObject(By.res("android","button1")),10000);
         UiObject2 choice=device.findObject(By.clazz("android.widget.Spinner"));if(choice==null)choice=device.findObject(By.text(java.util.regex.Pattern.compile("(?i).*single app.*")));if(choice!=null){choice.click();UiObject2 entire=device.wait(Until.findObject(By.textContains("Entire screen")),3000);if(entire!=null)entire.click();}
-        UiObject2 full=device.findObject(By.text("Entire screen"));if(full!=null)full.click();
-        UiObject2 allow=device.findObject(By.res("android","button1"));if(allow==null)allow=device.findObject(By.textContains("Start now"));
-        assertNotNull("media projection consent",allow);allow.click();
+        // Selection replaces the consent dialog nodes. Re-query before each attempt.
+        boolean consented=false;
+        for(int attempt=0;attempt<5 && !consented;attempt++){
+            try{
+                UiObject2 allow=device.wait(Until.findObject(By.res("android","button1")),3000);
+                if(allow==null)allow=device.findObject(By.textContains("Start now"));
+                if(allow!=null && allow.isEnabled()){allow.click();consented=true;}
+            }catch(StaleObjectException changed){SystemClock.sleep(200);}
+        }
+        assertTrue("media projection consent",consented);
         until=SystemClock.elapsedRealtime()+70000;while(Session.INSTANCE.confirmed<1 && SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);
         assertEquals(Session.INSTANCE.status+": "+Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);
         assertEquals(1,Session.INSTANCE.gestures);assertTrue(Session.INSTANCE.frames>=2);
