@@ -93,7 +93,14 @@ class SessionOps:
     def hover(self,box,wait=.5):
         f,seq=self.frame()
         with self.agent.input_lock:self.desktop.hover(f,*f.client_point(box.x+box.w//2,box.y+box.h//2),self.cancel)
-        self.pause(wait);f,_=self.source.get(after=seq);self.agent._keep_frame(f);return f
+        self.pause(wait)
+        # Uma captura em voo pode publicar seq nova com pixels anteriores ao hover.
+        # Exige que o início da captura seja posterior ao tempo de estabilização.
+        not_before=time.monotonic()
+        for _ in range(8):
+            f,seq=self.source.get(after=seq)
+            if f.captured_at>=not_before:self.agent._keep_frame(f);return f
+        raise RecoverableTask('perception','Nenhum quadro capturado após o hover; renovar a observação sem clicar.')
     def key(self,key,note):
         f,_=self.frame()
         with self.agent.input_lock:self.desktop.press(f,key,self.cancel);self.agent.actions+=1
@@ -120,6 +127,7 @@ class SessionOps:
         current=self.hover(box,.45)
         added='\n'.join(line for line in self.ui_text(current).splitlines() if normal(line) not in old)
         state=mount_state(added)
+        self.agent.event('control_probe','Texto comparado em capturas posteriores ao hover.',region=box.model_dump(),before='\n'.join(sorted(old))[:600],added=added[:600],mounted=state)
         if state is not None:
             self.mount_control=box;self.mount_window=current.window;self.mount_state=state;self.mount_checked_at=time.monotonic()
             self.agent.mount_proof=state;self.agent.mount_proof_at=self.mount_checked_at
@@ -144,7 +152,7 @@ class SessionOps:
         observed=None;reference=None;box=None
         for box in candidates[:14]:
             try:observed,reference=self._inspect_mount(box)
-            except (InputCancelled,InputFocusLost,WaitingForGame):raise
+            except (InputCancelled,InputFocusLost,WaitingForGame,RecoverableTask):raise
             except ValueError:continue
             if observed is not None:break
         if observed is None:

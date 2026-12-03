@@ -4,6 +4,8 @@ Usa uma janela sintética; não comprova uma sessão real do Albion.
 """
 from pathlib import Path
 import json,sys,tempfile,threading,time,tkinter as tk
+import base64,io
+from PIL import Image
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from autobot.engine import Agent,FrameSource
 from autobot.knowledge import Knowledge
@@ -53,6 +55,12 @@ def main():
         thread=threading.Thread(target=worker,daemon=True);thread.start();until=time.monotonic()+120
         while thread.is_alive() and time.monotonic()<until:root.update();time.sleep(.01)
         assert not thread.is_alive(),'tempo esgotado no ensaio nativo'
+        if errors:
+            print('SYNTHETIC_TASK_STATE',json.dumps(state))
+            print('SYNTHETIC_TASK_EVENTS',json.dumps(agent.logs.search(limit=80),ensure_ascii=False))
+            if agent.latest is not None:
+                im=Image.fromarray(agent.latest.image);im.thumbnail((800,600));buffer=io.BytesIO();im.save(buffer,'PNG')
+                print('SYNTHETIC_IMAGE_BASE64::'+base64.b64encode(buffer.getvalue()).decode())
         assert not errors,[str(e) for e in errors]
         assert state['clicks']==2 and state['mounted'] is False,state
         assert results[0]['last_confirmed']['evidence']['mounted'] is False

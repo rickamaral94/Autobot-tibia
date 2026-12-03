@@ -157,3 +157,22 @@ def test_terrain_progress_ignores_actor_animation_and_confirms_translation():
     r.feed(Frame(moved,window,time.monotonic()))
     # O evento de deslocamento já capturado não se perde durante a inferência seguinte.
     assert r.observe(Frame(moved,window,time.monotonic()))['evidence']['source']=='terrain_translation'
+
+
+def test_hover_rejects_inflight_capture_even_if_its_sequence_is_new(knowledge):
+    from .test_policy import frame
+    old=frame();old.captured_at-=.5;old.image[:]=10
+    calls=[]
+    class Source:
+        def get(self,**kw):
+            calls.append(kw)
+            if len(calls)<3:return old,len(calls)
+            fresh=frame();fresh.image[:]=200
+            return fresh,len(calls)
+    agent=SimpleNamespace(knowledge=knowledge,input_lock=threading.Lock(),business_deadline=time.monotonic()+20,settings=Settings(),actions=0,_keep_frame=lambda f:None)
+    desktop=SimpleNamespace(hover=lambda *a:None)
+    ops=SessionOps(agent,SimpleNamespace(),desktop,Source(),threading.Event(),SimpleNamespace())
+    ops.pause=lambda s:None
+    result=ops.hover(__import__('autobot.models',fromlist=['Rect']).Rect(x=300,y=300,w=40,h=40))
+    assert result.image[0,0,0]==200 and len(calls)==3
+    assert calls[1]['after']==1 and calls[2]['after']==2
