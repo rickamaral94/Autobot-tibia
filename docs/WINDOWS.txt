@@ -1,4 +1,4 @@
-AUTOBOT ALBION 1.1.0 — WINDOWS X64 (EXPERIMENTAL)
+AUTOBOT ALBION 1.2.0 — WINDOWS X64 (EXPERIMENTAL)
 
 1. Feche o executável anterior e abra AutobotAlbion.exe.
 2. Selecione Albion Online — cliente real e clique Abrir painel.
@@ -42,17 +42,20 @@ A captura não cria prints na pasta do jogo. O arquivo latest.png próprio do ap
 Relatórios têm até três imagens; são mantidos os dez relatórios mais recentes criados pelo aplicativo.
 Baixar relatório e Exportar página JSON geram arquivos locais. Não há envio automático para terceiros.
 
-NOVIDADES 1.1.0
-Ao iniciar em modo misto/coleta/PvE, avalia carga, mochila e equipamentos antes de trabalhar.
-O OCR nativo do Windows lê a carga e o tooltip Montar/Desmontar. É necessário ter um idioma de OCR disponível no Windows; falha de OCR é mostrada no painel e não vira carga zero.
-A inspeção percorre tooltips dos slots visíveis; pode levar alguns minutos. O painel mostra o andamento. Páginas não visíveis permanecem incompletas.
-Carga alta prioriza retorno à cidade por conexões estáticas azuis/amarelas. A carga a pé também é considerada, mesmo com o bônus da montaria.
-O controle de montaria tem estado desejado e não repete a mudança sem confirmação textual.
-Venda automática experimental: somente matérias-primas próprias, pela cotação de venda imediata aos compradores disponíveis. Preserva set, ferramentas e montaria. Não compra itens nem cria ordens.
-Cada venda exige quantidade, preço, retorno líquido e prata legíveis e estáveis. Resultado incerto preserva um registro no painel e não será reenviado.
-Antes de coletar/caçar, prepara apenas equipamentos próprios e confere a ferramenta. Sem isso, informa o que falta; não inventa posse nem compra um set.
-Depois da venda, reavalia e propõe o transporte à região de trabalho antes de coletar/caçar.
+NÚCLEO 1.2.0 — EM VALIDAÇÃO
+A carga define o objetivo antes de procurar a montaria. Carga alta inicia retorno/venda, sem exigir inspeção completa da mochila antes do transporte.
+Montaria: busca os controles por geometria e lê o tooltip novo após hover. O clique exige Montar/Desmontar confirmado. Não depende de uma ação de montagem escolhida pelo modelo.
+Há uma única mudança pendente; o botão não será repetido enquanto o resultado for incerto. Falhas de leitura têm recuperação limitada por tarefa.
+O painel mostra tarefa, etapa, motivo e último resultado confirmado.
+A mochila pode ser rolada: topo/fim e sobreposição de linhas precisam ser reconhecidos. Uma página ambígua não vira estoque novo nem inventário completo.
+O equipamento guarda a página de origem e exige confirmação antes e depois do arraste. Não há compra automática de sets.
+A região é corroborada por OCR quando possível. Mudanças apenas relatadas pelo modelo exigem outra observação consistente.
+Movimento é acompanhado por deslocamento coerente do cenário em várias áreas. Animação do personagem e alterações do HUD não comprovam navegação.
+Venda: matérias-primas próprias aos compradores disponíveis, preservando equipamentos, ferramentas e montaria. Quantidade, preço, retorno líquido e prata precisam ser conferidos. Preparada e não enviada é diferente de enviada e ainda sem retorno; envio incerto não é repetido.
+Capturas e relatórios permanecem locais, com limpeza dos arquivos antigos pertencentes ao aplicativo.
 
-VALIDAÇÃO DESTA ATUALIZAÇÃO
-Há testes automatizados das regras e da interface, replay privado da carga de 243% e testes nativos/sintéticos de OCR e executável Windows.
-Ainda não foi validada uma sessão completa no Albion com inspeção de mochila, viagem e venda. Esta versão é experimental; os adaptadores podem parar em telas não reconhecidas.
+VALIDAÇÃO
+O ensaio Windows inclui captura real, busca do controle, hover, OCR nativo, clique físico, leitura do resultado, supressão de repetição e cancelamento em uma interface sintética.
+O reconhecimento do controle também foi examinado em replay privado dos relatórios que falharam. Essas capturas não são publicadas no repositório.
+A sessão completa de inspeção, viagem, venda, coleta e caça ainda precisa ser validada no cliente real. Esta versão implementa o núcleo do plano aprovado, com executores em validação; não é uma certificação de jogo autônomo.
+Para a próxima validação: conecte o personagem na situação de carga alta, inicie a sessão e observe no painel a tarefa atual. Pare/F12 se necessário. Baixe o relatório ao terminar para conferir entrada e resultado.

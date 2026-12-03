@@ -34,6 +34,24 @@ class Inventory:
     silver:int|None=None
     load_percent:float|None=None
     fingerprint:str=''
+    fresh:bool=True
+
+
+def resource_stock(inventory,knowledge):
+    if inventory is None or not inventory.complete:return None
+    result={}
+    for o in inventory.items:
+        item=knowledge.by_id.get(o.family,{})
+        if item.get('subcategory')!='resources':continue
+        if not o.confirmed or o.count is None:return None
+        result[o.family]=result.get(o.family,0)+o.count
+    return result
+
+
+def resource_gains(before,after,knowledge):
+    old,new=resource_stock(before,knowledge),resource_stock(after,knowledge)
+    if old is None or new is None or not after.fresh:return {}
+    return {item:count-old.get(item,0) for item,count in new.items() if count>old.get(item,0)}
 
 @dataclass
 class Goal:
@@ -144,12 +162,12 @@ class Director:
             self.goal=Goal('assess','audit_health','Vida não confirmada.');return self.goal
         if hp<self.settings.retreat_hp:
             route=safe_city_route(self.k,zone,self.settings.allowed_zones);self.goal=Goal('recover','returning','Recuperar a vida na cidade.',route[-1]['name'],[z['name'] for z in route]);return self.goal
-        if (load>=self.settings.return_load or self.goal.purpose=='sell') and (self.sale_candidates() or not inventory.complete):
+        if (load>=self.settings.return_load or self.goal.purpose=='sell') and (self.sale_candidates() or not inventory.complete or not inventory.fresh):
             route=safe_city_route(self.k,zone,self.settings.allowed_zones)
             self.goal=Goal('sell','market' if len(route)==1 else 'returning',f'Carga de {load:g}%; vender matérias-primas antes de sair para trabalhar.',route[-1]['name'],[z['name'] for z in route]);return self.goal
         if load>=self.settings.return_load:
             self.goal=Goal('assess','blocked','Carga alta sem matérias-primas identificadas para venda; equipamentos serão preservados.');return self.goal
-        if not inventory.complete:
+        if not inventory.complete or not inventory.fresh:
             self.goal=Goal('assess','audit','A inspeção ainda tem slots não identificados; não iniciar coleta/caça.');return self.goal
         requested=self.settings.activity
         roles=['gather'] if requested=='gather' else ['pve'] if requested in ('pve','dungeon') else ['gather','pve']
@@ -195,7 +213,7 @@ class Director:
         if self.mount_pending is not None and observed==self.mount_pending:self.mount_pending=None;self.mount_started=None
     def context(self):
         return {'goal':self.goal.dump(),'critical':{k:self.critical.get(k) for k in ('load_percent','on_foot_load','current_load','mounted','load_confirmed','mount_confirmed')},
-                'inventory_complete':bool(self.inventory and self.inventory.complete),'protected_items':sorted(self.protected),'mount_pending':self.mount_pending}
+                'inventory_fresh':bool(self.inventory and self.inventory.fresh),'inventory_complete':bool(self.inventory and self.inventory.complete),'protected_items':sorted(self.protected),'mount_pending':self.mount_pending}
 
 class SaleJournal:
     def __init__(self,path):

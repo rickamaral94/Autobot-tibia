@@ -20,7 +20,7 @@ class InventoryGeometry(Wire):
     header:Rect
     bag:Rect
     columns:int=Field(ge=1,le=12)
-    rows:int=Field(ge=1,le=12)
+    rows:int=Field(ge=1,le=30)
     head:Rect|None
     armor:Rect|None
     shoes:Rect|None
@@ -80,7 +80,10 @@ class SessionOps:
         self.agent=agent;self.client=client;self.desktop=desktop;self.source=source;self.cancel=cancel
         self.critical_reader=CriticalReader(reader);self.reader=self.critical_reader.reader;self.resolver=ItemResolver(agent.knowledge)
         self.client.last_trace=[];self.item_cache={};self.geometry=None;self.last_survey=None;self.inventory_open=False;self.mount_control=None;self.mount_window=None;self.mount_state=None;self.mount_checked_at=0;self.page_positions=[];self.last_native_zone=None
-    def state(self,phase,note):self.agent._state(phase,note)
+    def state(self,phase,note):
+        self.agent._state(phase,note)
+        name={'assessing':'assessment','auditing_inventory':'inventory','selling':'market','checking_mount':'mount'}.get(phase)
+        if name:self.agent.tasks.stage(name,'observing',note)
     def frame(self):
         if self.cancel.is_set():raise InputCancelled('operação de interface cancelada')
         if time.monotonic()>=self.agent.business_deadline or self.agent.actions>=self.agent.settings.max_actions:raise ValueError('Limite configurado de tempo ou ações atingido durante a operação de interface.')
@@ -121,6 +124,7 @@ class SessionOps:
             self.mount_control=box;self.mount_window=current.window;self.mount_state=state;self.mount_checked_at=time.monotonic()
             self.agent.mount_proof=state;self.agent.mount_proof_at=self.mount_checked_at
             self.agent.critical.update(mounted=state,mount_confirmed=True,mount_text=added,mount_source='hover_text')
+            self.agent.event('control_observed','Montaria identificada por tooltip novo após hover.',region=box.model_dump(),mounted=state,text=added[:300],source='fresh_hover_ocr')
         return state,current
     def ensure_mount(self,target,director):
         from .anchors import ability_controls
@@ -182,7 +186,7 @@ class SessionOps:
         return value
     def survey(self):
         f,_=self.frame();self.state('assessing','Lendo carga e situação atual antes de escolher uma atividade…')
-        critical=self.critical_reader.read(f.image);self.agent.critical=critical
+        critical=self.critical_reader.read(f.image,read_mount=False);self.agent.critical=critical
         scene=self.client._generate([image_payload(f.image)],'Read connected player, current/max HP, region name and zone diamond. Unknown=null. Do not infer energy or load. No actions.',SceneRead,'startup_scene',self.cancel)
         if scene.scene!='playing' or scene.player_alive is not True or scene.confidence<.9:raise ValueError('personagem conectado/vivo não confirmado na avaliação inicial')
         from .contracts import NavigationPlan,compose
@@ -330,6 +334,7 @@ class SessionOps:
         self.pause(.7);f=self.hover(dest);observed=self.resolver.resolve(self.ui_text(f))
         if not observed or observed['family']!=change['family']:raise ValueError('equipamento não confirmado no slot; não repetir arraste')
         self.agent.journal.acknowledge()
+        self.agent.tasks.confirmed('equipment','Peça própria confirmada no slot correto.',family=change['family'],slot=change['slot'])
         self.agent.event('equipment_confirmed','Peça confirmada no slot de destino.',family=change['family'],slot=change['slot'])
 
 class MinimapMarker(Wire):

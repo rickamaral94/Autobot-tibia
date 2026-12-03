@@ -109,3 +109,51 @@ def test_scroll_is_cancelable_and_checked_before_input():
     cancel=threading.Event();cancel.set()
     with pytest.raises(InputCancelled):d.scroll(f,400,300,-1,cancel)
     assert mouse.scroll.call_count==1
+
+
+def test_full_audit_scrolls_from_top_and_merges_real_slot_addresses(knowledge):
+    from autobot.session_ops import InventoryGeometry,grid_cells
+    from autobot.models import Rect
+    from autobot.autonomy import Inventory,OwnedItem
+    im=Image.new('RGB',(1000,1000),(35,35,35));draw=ImageDraw.Draw(im)
+    for p in range(100,701,200):draw.line((p,100,p,700),fill='white',width=3);draw.line((100,p,700,p),fill='white',width=3)
+    f=Frame(np.asarray(im),{'w':1000,'h':1000},time.monotonic())
+    g=InventoryGeometry(header=Rect(x=100,y=30,w=200,h=40),bag=Rect(x=100,y=100,w=600,h=600),columns=3,rows=3,
+        head=None,armor=None,shoes=None,mainhand=None,silver=None,more_below=True,scrollbar=Rect(x=710,y=100,w=15,h=600))
+    cells=grid_cells(g,f.image);page=[1];scrolls=[]
+    class Desktop:
+        def scroll(self,frame,x,y,ticks,cancel):scrolls.append(ticks);page[0]=0 if ticks>0 else 1
+    source=SimpleNamespace(get=lambda **kw:(Frame(f.image,f.window,time.monotonic()),1))
+    agent=SimpleNamespace(knowledge=knowledge,tasks=TaskRuntime(),critical={'load_percent':20},input_lock=threading.Lock(),business_deadline=time.monotonic()+60,
+        settings=Settings(),actions=0,_state=lambda *a:None,_keep_frame=lambda f:None,event=lambda *a,**kw:None)
+    client=SimpleNamespace(_generate=lambda *a:g)
+    ops=SessionOps(agent,client,Desktop(),source,threading.Event(),SimpleNamespace())
+    ops.pause=lambda s:None;ops.ui_text=lambda frame:'Inventário';ops.hover=lambda *a:source.get()[0]
+    ops.scroll_state=lambda:SimpleNamespace(fraction=float(page[0]))
+    data=[[('T3_WOOD',10),('T3_ORE',20),('T3_FIBER',30)],[('T3_ORE',20),('T3_FIBER',30),('T3_WOOD',40)]]
+    def inspect(*args):
+        items=[OwnedItem(ident,ident,knowledge.by_id[ident]['name'],cells[row*3],count=count,confirmed=True) for row,(ident,count) in enumerate(data[page[0]])]
+        return Inventory(items,complete=True,silver=1000,load_percent=20)
+    ops._audit_page=inspect
+    bag=ops.audit()
+    assert bag.complete and len(bag.items)==4 and scrolls==[12,-1]
+    assert sum(o.count for o in bag.items if o.family=='T3_WOOD')==50
+    assert sorted(o.bag_index for o in bag.items)==[0,3,6,9]
+    last=next(o for o in bag.items if o.count==40)
+    assert last.page==1 and last.bag_index==9 and ops.page_positions==[0,1]
+
+
+def test_terrain_progress_ignores_actor_animation_and_confirms_translation():
+    from autobot.vision import terrain_translation
+    from autobot.recovery import Recovery
+    from .test_policy import decision
+    image=np.random.default_rng(9).integers(20,200,(600,800,3),dtype=np.uint8)
+    animated=image.copy();animated[220:390,320:480]=255
+    assert terrain_translation(image,animated) is None
+    moved=np.roll(image,(6,12),axis=(0,1));proof=terrain_translation(image,moved)
+    assert proof and proof['patches']>=2 and abs(proof['dx']-12)<4
+    window={'w':800,'h':600};f=Frame(image,window,time.monotonic())
+    r=Recovery(require_motion=True);r.sent(decision(),f)
+    r.feed(Frame(moved,window,time.monotonic()))
+    # O evento de deslocamento já capturado não se perde durante a inferência seguinte.
+    assert r.observe(Frame(moved,window,time.monotonic()))['evidence']['source']=='terrain_translation'

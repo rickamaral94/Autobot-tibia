@@ -20,7 +20,7 @@ from .vision import HealthGuard,distance,crop
 from .recovery import Recovery
 from .visual.desktop import WindowDesktop
 from . import __version__
-from .autonomy import Director,Inventory
+from .autonomy import Director,Inventory,resource_gains
 from .session_ops import SessionOps,minimap_hint
 from .market_ops import MarketRunner
 from .tasks import TaskRuntime,RecoverableTask
@@ -124,6 +124,7 @@ class Agent:
             self.thread=threading.Thread(target=worker,daemon=True);self.thread.start();return self.status()
     def _monitor_frame(self,frame,desktop,cfg,cancel):
         if cancel.is_set():return
+        if self.director:self.recovery.feed(frame)
         with self.health_lock:value=self.guard.read(frame)
         self.hp=value
         if value is None:return
@@ -158,11 +159,12 @@ class Agent:
                     except WaitingForGame as exc:
                         self._state('waiting_focus',str(exc))
                         if cancel.wait(.4):raise InputCancelled('avaliação cancelada')
-                self.director=Director(cfg,self.knowledge);self.business=SessionOps(self,client,desktop,source,cancel)
+                self.director=Director(cfg,self.knowledge);self.recovery=Recovery(require_motion=True);self.business=SessionOps(self,client,desktop,source,cancel)
                 survey=self.business.survey();last_zone=survey['zone'];self.director.load(survey['critical']);self.zone_tracker.observe(last_zone,native=True)
                 # Escolhe o objetivo com a evidência disponível ANTES de qualquer montaria.
                 initial=Inventory(complete=False,load_percent=survey['critical'].get('load_percent'))
                 goal=self.director.assess(initial,last_zone,survey['hp']);self.phase=goal.phase
+                if goal.purpose in ('sell','recover'):self.auto_home=goal.destination or self.auto_home
                 self.event('goal_selected',goal.reason,goal=goal.dump())
                 if goal.phase not in ('returning','market','recover'):
                     self._refresh_inventory_goal(last_zone,survey['hp'])
@@ -191,6 +193,7 @@ class Agent:
                 outcome=self.recovery.observe(before)
                 if outcome:
                     self.event('action_unconfirmed' if outcome['result']=='unconfirmed' else 'world_observation','Sem progresso observável; procurando outro destino.' if outcome['result']=='unconfirmed' else 'Comparação visual após a entrada.',**outcome)
+                    if self.director and outcome.get('evidence'):self.tasks.confirmed('navigation','Deslocamento do cenário confirmado em múltiplas regiões.',**outcome['evidence'])
                     if outcome['result']=='unconfirmed':history.append({'result':'A entrada anterior não teve progresso observável. Evitar esse ponto e procurar outro chão confirmado.'})
                     if self.recovery.failures>=5:raise ValueError('Cinco tentativas sem progresso observável, incluindo destinos alternativos. Confira foco, controles e caminho no relatório.')
                 effective=self._effective_settings(cfg,last_zone,history)
@@ -294,7 +297,7 @@ class Agent:
                     continue
                 if d.action=='wait' and d.gathering is True:
 
-                    self.recovery=Recovery();blocked=0
+                    self.recovery=Recovery(require_motion=bool(self.director));blocked=0
                     self._state('gathering','Coleta em andamento; aguardando sem repetir clique.')
                     self.event('channel_wait','Canalização de coleta observada; nenhuma entrada enviada.')
                     if cancel.wait(.5):raise InputCancelled('sessão cancelada')
@@ -351,8 +354,9 @@ class Agent:
                 self.event('action_sent',d.reason,action=d.action,target=d.target,label=d.target_label,x=d.x,y=d.y)
                 history.append({'action':d.model_dump(),'result':'entrada enviada; conclusão ainda não confirmada'});history=history[-6:]
                 if self.director:
+                    self.tasks.sent('navigation' if d.action in ('move','retreat','travel') else self.director.goal.purpose,'Entrada enviada; aguardando evidência do resultado.',action=d.action)
                     if d.action=='mount':self.director.mount_sent(d.mount_target)
-                    if d.action in ('gather','harvest','loot') and self.director.inventory:self.director.inventory.complete=False
+                    if d.action in ('gather','harvest','loot') and self.director.inventory:self.director.inventory.fresh=False
                     if d.action in ('gather','harvest','attack','cast'):self.business.mount_checked_at=0
                 if d.action in ('move','retreat','travel'):self.nav_hint_cache=None
                 self.recovery.sent(d,fresh)
@@ -364,7 +368,7 @@ class Agent:
         except InputCancelled:
             if not self.emergency:self._state('stopped','Sessão interrompida; respostas pendentes descartadas.')
         except Exception as exc:
-            if not cancel.is_set():self._state('blocked',str(exc))
+            if not cancel.is_set():self._state('blocked',str(exc));self.tasks.stage(self.tasks.current.name,'blocked',str(exc))
             self.event('failure',str(exc),model_steps=getattr(client,'last_trace',[]))
         finally:
             cancel.set()
@@ -400,11 +404,12 @@ class Agent:
                 if self.sale_journal.pending:raise
                 raise RecoverableTask('market',str(exc)) from exc
         wanted=self.director.desired_mount()
+        if goal.purpose=='recover':wanted=None # prioriza recuo; não aguarda montaria em situação de vida baixa
         if wanted is not None:self.business.ensure_mount(wanted,self.director)
         self.tasks.stage('navigation' if goal.phase in ('returning','outbound') else goal.purpose,'planning',goal.reason,destination=goal.destination)
         return False,last_zone
     def _read_critical(self,image,force=False):
-        value=self.business.critical_reader.read(image)
+        value=self.business.critical_reader.read(image,read_mount=False)
         now=time.monotonic()
         if value['mounted'] is not None:
             self.mount_proof=value['mounted'];self.mount_proof_at=now
@@ -418,8 +423,13 @@ class Agent:
         except (InputCancelled,InputFocusLost,WaitingForGame):raise
         except ValueError as exc:
             self.event('inventory_incomplete',str(exc));inventory=Inventory(complete=False,load_percent=self.critical.get('load_percent'))
+        gains=resource_gains(self.director.inventory,inventory,self.knowledge)
+        if gains:
+            self.event('resource_gain_confirmed','Ganho de recursos conferido entre duas inspeções completas.',gains=gains)
+            self.tasks.confirmed('inventory','Aumento de recursos confirmado no inventário.',gains=gains);self.business_confirmed+=1
         self.director.assess(inventory,zone,hp);self.phase=self.director.goal.phase
-        self.auto_home=self.director.goal.destination or self.auto_home
+        if self.director.goal.purpose in ('sell','recover'):self.auto_home=self.director.goal.destination or self.auto_home
+        elif self.director.goal.purpose in ('gather','pve'):self.work_area=self.director.goal.destination or self.work_area
         self.event('goal_selected',self.director.goal.reason,goal=self.director.goal.dump())
         if self.director.goal.phase!='equipping':self.business.close_inventory()
     def _update_phase(self,cfg,d,zone):
@@ -456,9 +466,9 @@ class Agent:
                 effective.activity='transport';effective.destination=g.destination
                 effective.objective='Chegar à região de trabalho '+str(g.destination)+' com a montaria. Não coletar nem combater durante o transporte.'
             elif g.phase=='market':
-                effective.activity='explore';effective.objective='Na cidade '+str(g.destination)+', aproximar o NPC Mercado/Marketplace para vender matérias-primas. Não sair da cidade, não coletar nem caçar.'
+                effective.activity='explore';effective.destination=g.destination or '';effective.objective='Na cidade '+str(g.destination)+', aproximar o NPC Mercado/Marketplace para vender matérias-primas. Não sair da cidade, não coletar nem caçar.'
             elif g.phase=='work':
-                effective.activity=g.purpose;effective.max_resource_tier=g.equipment.get('tool_tier') or cfg.max_resource_tier
+                effective.activity=g.purpose;effective.destination=g.destination or '';effective.max_resource_tier=g.equipment.get('tool_tier') or cfg.max_resource_tier
                 effective.objective='Set conferido. '+('Cortar árvores com a ferramenta própria.' if g.purpose=='gather' else 'Caçar somente criaturas comuns com o set próprio.')
             return effective
         effective=cfg.model_copy(deep=True);effective.home=self.auto_home or cfg.home

@@ -180,3 +180,13 @@ def test_inventory_grid_requires_repeated_borders_instead_of_random_texture():
         draw.line((p,100,p,700),fill=(160,160,160),width=3);draw.line((100,p,700,p),fill=(160,160,160),width=3)
     assert len(grid_cells(g,np.asarray(im)))==16
     with pytest.raises(ValueError,match='grade regular'):grid_cells(g,np.random.default_rng(43).integers(0,256,(1000,1000,3),dtype=np.uint8))
+
+
+def test_stale_but_previously_complete_bag_returns_and_resource_gain_needs_a_new_complete_audit(knowledge):
+    from autobot.autonomy import resource_gains
+    before=equipment(knowledge);before.items.append(owned(knowledge,'T3_WOOD',count=10));before.fresh=False
+    d=Director(Settings(),knowledge);d.load({'load_percent':243});d.inventory=before
+    assert d.assess(before,'Yew Wood',100).purpose=='sell'
+    after=equipment(knowledge);after.items.append(owned(knowledge,'T3_WOOD',count=30))
+    assert resource_gains(before,after,knowledge)=={'T3_WOOD':20}
+    after.complete=False;assert resource_gains(before,after,knowledge)=={}
