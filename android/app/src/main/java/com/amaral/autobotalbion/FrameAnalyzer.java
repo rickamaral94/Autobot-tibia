@@ -16,7 +16,7 @@ public final class FrameAnalyzer implements AutoCloseable {
     private final TextRecognizer recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
     private final AtomicBoolean busy=new AtomicBoolean();
     private long lastFrameSave=0;
-    private boolean testSent=false,testConfirmed=false;
+    private boolean testSent=false,testPending=false,testConfirmed=false;
     public boolean accept(Bitmap bitmap,long captured,long token,int epoch){
         if(!busy.compareAndSet(false,true))return false;
         Session s=Session.INSTANCE;
@@ -32,12 +32,12 @@ public final class FrameAnalyzer implements AutoCloseable {
             if(SystemClock.elapsedRealtime()-lastFrameSave>10000 || s.frames==1){s.report.frame(bitmap);lastFrameSave=SystemClock.elapsedRealtime();}
             if(s.diagnostic){
                 if(normal.contains("toque confirmado") && testSent && !testConfirmed){testConfirmed=true;s.confirmed++;s.report.event("test_result","Toque confirmado por OCR de um quadro posterior.");s.update("Teste confirmado","Captura → OCR → gesto → resultado observado. Isto não valida o Albion.");s.report.frame(bitmap);return;}
-                if(!testSent){
+                if(!testSent && !testPending){
                     for(Text.TextBlock block:text.getTextBlocks())for(Text.Line line:block.getLines()){
                         if(Evidence.normal(line.getText()).equals("alvo de teste")){
                             Rect box=line.getBoundingBox();AlbionAccessibilityService control=AlbionAccessibilityService.connected;
-                            if(box!=null && control!=null){testSent=true;s.update("Testando gesto","Alvo identificado por OCR; aguardando retorno visual.");
-                                control.tap(box.exactCenterX(),box.exactCenterY(),bitmap.getWidth(),bitmap.getHeight(),captured,token,epoch,()->s.report.event("gesture_completed","Sistema concluiu o gesto; confirmar na imagem."));}
+                            if(box!=null && control!=null){testPending=true;s.update("Testando gesto","Alvo identificado por OCR; aguardando retorno visual.");
+                                control.tap(box.exactCenterX(),box.exactCenterY(),bitmap.getWidth(),bitmap.getHeight(),captured,token,epoch,accepted->{testPending=false;if(s.active && token==s.token){testSent=accepted;if(!accepted)s.update("Renovando evidência","Gesto não foi enviado; aguardar um quadro novo.");}},()->s.report.event("gesture_completed","Sistema concluiu o gesto; confirmar na imagem."));}
                         }
                     }
                 }

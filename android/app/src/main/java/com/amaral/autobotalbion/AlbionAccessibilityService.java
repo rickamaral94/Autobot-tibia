@@ -25,23 +25,24 @@ public final class AlbionAccessibilityService extends AccessibilityService {
         if(root==null){s.foreground="";return null;}
         Rect bounds=new Rect();root.getBoundsInScreen(bounds);s.foreground=root.getPackageName()==null?"":root.getPackageName().toString();root.recycle();return bounds;
     }
-    public void tap(float bx,float by,int bitmapWidth,int bitmapHeight,long captured,long token,int epoch,Runnable completed){
+    public void tap(float bx,float by,int bitmapWidth,int bitmapHeight,long captured,long token,int epoch,java.util.function.Consumer<Boolean> onStarted,Runnable completed){
         main.post(()->{
             Session s=Session.INSTANCE;Rect bounds=foregroundBounds();
-            if(bounds==null || token!=s.token || !TouchGate.permit(s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get()))return;
+            if(bounds==null || token!=s.token || !TouchGate.permit(s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get())){onStarted.accept(false);return;}
             android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(metrics);
             float ratio=(float)bitmapWidth/bitmapHeight,screen=(float)metrics.widthPixels/metrics.heightPixels,app=(float)bounds.width()/Math.max(1,bounds.height());
             float x,y;
             if(Math.abs(ratio-screen)<.025){x=bx*metrics.widthPixels/bitmapWidth;y=by*metrics.heightPixels/bitmapHeight;}
             else if(Math.abs(ratio-app)<.025){x=bounds.left+bx*bounds.width()/bitmapWidth;y=bounds.top+by*bounds.height()/bitmapHeight;}
-            else{s.update("Geometria incerta","Proporção da captura não corresponde à tela/janela; nenhum gesto enviado.");return;}
-            if(x<bounds.left+4 || x>=bounds.right-4 || y<bounds.top+4 || y>=bounds.bottom-4)return;
+            else{s.update("Geometria incerta","Proporção da captura não corresponde à tela/janela; nenhum gesto enviado.");onStarted.accept(false);return;}
+            if(x<bounds.left+4 || x>=bounds.right-4 || y<bounds.top+4 || y>=bounds.bottom-4){onStarted.accept(false);return;}
             Path path=new Path();path.moveTo(x,y);GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,80)).build();
-            if(!inFlight.compareAndSet(false,true))return;
+            if(!inFlight.compareAndSet(false,true)){onStarted.accept(false);return;}
             boolean accepted=dispatchGesture(gesture,new GestureResultCallback(){
                 @Override public void onCompleted(GestureDescription g){inFlight.set(false);if(s.active && token==s.token)completed.run();}
                 @Override public void onCancelled(GestureDescription g){inFlight.set(false);if(s.report!=null)s.report.event("gesture_cancelled","Gesto interrompido; não repetir automaticamente.");}
             },main);
+            onStarted.accept(accepted);
             if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent","Gesto de teste enviado; resultado ainda não confirmado.");}else inFlight.set(false);
         });
     }
