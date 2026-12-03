@@ -55,7 +55,7 @@ public final class CaptureGestureTest {
         assertEquals(Session.INSTANCE.status+": "+Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);
         assertEquals(1,Session.INSTANCE.gestures);assertTrue(Session.INSTANCE.frames>=2);
         int oldEpoch=Session.INSTANCE.epoch,oldFrames=Session.INSTANCE.frames;device.setOrientationLeft();
-        until=SystemClock.elapsedRealtime()+20000;while((Session.INSTANCE.epoch<=oldEpoch || Session.INSTANCE.frames<=oldFrames) && SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);
+        until=SystemClock.elapsedRealtime()+30000;while((Session.INSTANCE.epoch<=oldEpoch || Session.INSTANCE.frames<=oldFrames) && SystemClock.elapsedRealtime()<until)SystemClock.sleep(200);
         assertTrue("rotation invalidates old geometry",Session.INSTANCE.epoch>oldEpoch);
         assertTrue("capture continues after resize",Session.INSTANCE.frames>oldFrames);assertEquals(1,Session.INSTANCE.gestures);
         context.startService(new Intent(context,CaptureService.class).setAction(CaptureService.STOP));

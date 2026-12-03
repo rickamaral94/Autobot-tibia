@@ -59,6 +59,19 @@ jobs:
             android/app/build/reports/
             android/app/build/test-results/
   device-test:
+    name: device-test (${{ matrix.profile }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: odin-layout-api33
+            api: 33
+            resolution: 1920x1080
+            density: 240
+          - profile: baseline-api35
+            api: 35
+            resolution: 320x640
+            density: 160
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -74,12 +87,14 @@ jobs:
       - name: Real emulator capture and gesture test
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
+            adb shell wm size ${{ matrix.resolution }}
+            adb shell wm density ${{ matrix.density }}
             adb install -r device-test-apks/debug/app-debug.apk
             adb install -r device-test-apks/androidTest/debug/app-debug-androidTest.apk
             adb shell pm grant com.amaral.autobotalbion android.permission.POST_NOTIFICATIONS
@@ -93,7 +108,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AlbionAndroid-device-checks
+          name: AlbionAndroid-device-checks-${{ matrix.profile }}
           path: |
             android-device-test.log
             android-logcat.txt
