@@ -21,6 +21,7 @@ public final class CaptureGestureTest {
         Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         android.app.UiAutomation automation=InstrumentationRegistry.getInstrumentation().getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();UiDevice device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        KnowledgeStore bundled=new KnowledgeStore(context);assertTrue("bundled catalogue",bundled.itemCount>10000 && bundled.zoneCount>1000);
         context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         // Launch first so instrumentation's force-stop does not leave a stale binding.
         shell(automation,"settings put secure enabled_accessibility_services ''");

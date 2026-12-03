@@ -11,7 +11,7 @@ def export(out):
     items=read('items');zones=read('zones')
     data={'source':manifest,'items':[{k:i.get(k) for k in ('id','name','en','kind','tier','slot','harvests','category','subcategory')} for i in items],
           'zones':[{k:z.get(k) for k in ('id','name','zone_color','dynamic','exits')} for z in zones]}
-    out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(gzip.compress(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode(),mtime=0))
+    out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode())
     print(json.dumps({'items':len(items),'zones':len(zones),'file':str(out),'bytes':out.stat().st_size}))
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True);export(p.parse_args().output)

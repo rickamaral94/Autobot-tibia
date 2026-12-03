@@ -27,6 +27,15 @@ jobs:
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - name: Unit tests, lint and APK builds
         run: gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Verify packaged catalogue
+        run: |
+          python3 - <<'PYCODE'
+          import json, zipfile
+          with zipfile.ZipFile('android/app/build/outputs/apk/release/app-release-unsigned.apk') as apk:
+              catalogue = json.loads(apk.read('assets/catalog.json'))
+              assert len(catalogue['items']) > 10000
+              assert len(catalogue['zones']) > 1000
+          PYCODE
       - name: Stage unsigned APK and signing verifier
         run: |
           mkdir -p android-package

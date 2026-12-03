@@ -90,7 +90,7 @@ public final class CaptureService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(Build.VERSION.SDK_INT<34 && handler!=null){DisplayMetrics m=metrics();handler.post(()->resize(m.widthPixels,m.heightPixels));}}
     @Override public void onDestroy(){
-        closing=true;Session.INSTANCE.stop("Captura encerrada; novos gestos bloqueados.");
+        closing=true;if(Session.INSTANCE.active)Session.INSTANCE.stop("Captura encerrada; novos gestos bloqueados.");
         if(projection!=null){projection.unregisterCallback(callback);projection.stop();projection=null;}
         if(handler!=null)handler.removeCallbacks(tick);
         if(display!=null)display.release();if(reader!=null)reader.close();if(analyzer!=null)analyzer.close();if(worker!=null)worker.quitSafely();

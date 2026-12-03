@@ -27,8 +27,8 @@ dependencies {
 
 tasks.register('prepareKnowledge', Exec) {
     workingDir rootProject.projectDir.parentFile
-    commandLine 'python3', 'scripts/android/export_knowledge.py', '--output', "${project.buildDir}/generated/knowledge/catalog.json.gz"
+    commandLine 'python3', 'scripts/android/export_knowledge.py', '--output', "${project.buildDir}/generated/knowledge/catalog.json"
     inputs.files(rootProject.file('../autobot/knowledge/data/items.json.gz'), rootProject.file('../autobot/knowledge/data/zones.json.gz'), rootProject.file('../autobot/knowledge/data/manifest.json'), rootProject.file('../scripts/android/export_knowledge.py'))
-    outputs.file("${project.buildDir}/generated/knowledge/catalog.json.gz")
+    outputs.file("${project.buildDir}/generated/knowledge/catalog.json")
 }
 tasks.named('preBuild').configure { dependsOn 'prepareKnowledge' }
