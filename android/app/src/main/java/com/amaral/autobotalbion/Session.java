@@ -23,6 +23,6 @@ public final class Session {
         report=new ReportStore(context);report.event("start",test?"Teste na tela do próprio app":"Observação do Albion, sem executor móvel certificado");
         update("Iniciando","Aguardando quadros após a autorização de captura.");
     }
-    public synchronized void stop(String reason){active=false;token++;if(report!=null)report.event("stop",reason);update("Parado",reason);}
+    public synchronized void stop(String reason){if(!active)return;active=false;token++;if(report!=null)report.event("stop",reason);update("Parado",reason);}
     public boolean allowedForeground(){return diagnostic?foreground.equals(getClass().getPackage().getName())&&activity.endsWith(".DiagnosticActivity"):foreground.equals(com.amaral.autobotalbion.core.TouchGate.ALBION_PACKAGE);}
 }

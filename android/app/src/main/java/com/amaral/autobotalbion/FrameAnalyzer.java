@@ -59,9 +59,17 @@ public final class FrameAnalyzer implements AutoCloseable {
             if(!s.active || token!=s.token || epoch!=s.epoch)return;
             s.frames++;
             String raw=text.getText();
-            Double health=Evidence.labeledHealth(raw),load=Evidence.labeledPercent(raw,"carga|peso|load|weight");
+            HudHealth.Reading hud=s.diagnostic?null:HudReader.health(bitmap,text);
+            Double health=null;
+            if(s.diagnostic)health=Evidence.labeledHealth(raw);else if(hud!=null)health=hud.percent();
+            // In-game chat can also contain percentages. Cargo needs an inventory
+            // reader and must remain unknown until that screen is supported.
+            Double load=s.diagnostic?Evidence.labeledPercent(raw,"carga|peso|load|weight"):null;
             DecisionEngine.Plan plan=s.engine.decide(new DecisionEngine.State(health,load,null,false,false,false,false,false));
             try{s.report.observation(new JSONObject().put("health",health==null?JSONObject.NULL:health).put("load",load==null?JSONObject.NULL:load)
+                .put("health_source",s.diagnostic?"diagnostic_label":hud==null?"unavailable":"albion_hud_red_blue")
+                .put("hud",hud==null?JSONObject.NULL:new JSONObject().put("current",hud.current()).put("maximum",hud.maximum()).put("left",hud.left()).put("top",hud.top()).put("right",hud.right()).put("bottom",hud.bottom()).put("red_ratio",hud.red()).put("blue_ratio",hud.blue()))
+                .put("load_source",s.diagnostic?"diagnostic_label":"inventory_reader_pending")
                 .put("zone",knowledge.zone(raw)==null?JSONObject.NULL:knowledge.zone(raw)).put("catalogue_items",knowledge.itemCount).put("catalogue_zones",knowledge.zoneCount).put("goal",plan.goal().name()).put("reason",plan.reason()).put("ocr",raw.substring(0,Math.min(3000,raw.length()))).put("frame_epoch",epoch).put("ocr_ms",SystemClock.elapsedRealtime()-captured).put("capture_width",bitmap.getWidth()).put("capture_height",bitmap.getHeight()));}catch(JSONException e){s.report.event("json_error",e.toString());}
             if(SystemClock.elapsedRealtime()-lastFrameSave>10000 || s.frames==1){s.report.frame(bitmap);lastFrameSave=SystemClock.elapsedRealtime();}
             if(s.diagnostic){
@@ -78,7 +86,7 @@ public final class FrameAnalyzer implements AutoCloseable {
                     }
                 }
             }else{
-                s.update("Plano: "+plan.goal().name(),plan.reason()+" Executor mobile de coleta/caça/venda ainda não validado; sem toques no jogo.");
+                s.update("Plano: "+plan.goal().name(),(health==null?"Vida não reconhecida. ":String.format(java.util.Locale.ROOT,"Vida %.0f%%. ",health))+plan.reason()+" Executor mobile de coleta/caça/venda ainda não validado; sem toques no jogo.");
             }
         }).addOnFailureListener(error->{if(s.active && token==s.token)s.update("Falha de OCR",error.getMessage()==null?error.toString():error.getMessage());})
           .addOnCompleteListener(task->finish(bitmap));

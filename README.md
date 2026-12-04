@@ -82,4 +82,4 @@ Os arquivos fonte devem pertencer à revisão fixada no script. As referências 
 
 ## Android
 
-A base nativa Android está em [android/](android/README.md), com foco no [Odin 2 Portal](android/ODIN2-PORTAL.md). A versão 0.1.0 implementa captura autorizada, OCR local, plano de prioridades e teste de gesto com retorno visual no próprio aplicativo. Coleta/caça/navegação/venda no Albion móvel ainda não estão habilitadas; o teste sintético não certifica autonomia em jogo.
+A base nativa Android está em [android/](android/README.md), com foco no [Odin 2 Portal](android/ODIN2-PORTAL.md). A versão 0.1.1 implementa captura autorizada, OCR local, plano de prioridades e teste de gesto com retorno visual no próprio aplicativo. Coleta/caça/navegação/venda no Albion móvel ainda não estão habilitadas; o teste sintético não certifica autonomia em jogo.
