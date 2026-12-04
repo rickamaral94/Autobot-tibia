@@ -18,7 +18,7 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         ScrollView scroll=new ScrollView(this);LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);int pad=dp(22);box.setPadding(pad,pad,pad,pad);scroll.addView(box);
         TextView title=text("Autobot Albion · Android",24,Color.WHITE);box.addView(title);
-        box.addView(text("0.1.0 · Captura, OCR e planejamento local",15,0xff9ad8b5));
+        box.addView(text(BuildConfig.VERSION_NAME+" · Captura, OCR e planejamento local",15,0xff9ad8b5));
         box.addView(text("Base experimental. O controle automático de coleta, caça e venda no cliente Android ainda não está habilitado. Esta versão testa a captura e o caminho de gestos na tela do próprio aplicativo.",16,0xffd4dfda));
         status=text("Pronto",21,Color.WHITE);detail=text("",16,0xffd4dfda);counters=text("",14,0xff9ad8b5);box.addView(status);box.addView(detail);box.addView(counters);
         add(box,"1. Habilitar acessibilidade",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));

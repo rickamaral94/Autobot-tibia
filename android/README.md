@@ -1,4 +1,4 @@
-# Autobot Albion — Android 0.1.0
+# Autobot Albion — Android 0.1.1
 
 Base nativa sem root para validar captura, OCR local e o caminho de gestos. O aplicativo pede autorização do Android para cada sessão de captura e usa um serviço de acessibilidade habilitado pelo usuário. O catálogo e as regras de prioridade vêm do projeto existente; o pacote não contém imagens nem código do cliente do jogo.
 
@@ -9,12 +9,20 @@ Base nativa sem root para validar captura, OCR local e o caminho de gestos. O ap
 | Captura por MediaProjection | Implementada; exige consentimento e serviço em primeiro plano |
 | Rotação e redimensionamento | Atualizam a superfície e invalidam decisões anteriores |
 | OCR | Modelo latino embarcado, processamento local |
-| Plano por vida/carga/equipamento | Regras portadas; desconhecido não vira zero |
+| Vida no HUD do Albion | Fração no canto superior esquerdo, com bandas vermelha/azul e rejeição de candidatos ambíguos |
+| Carga, inventário, sets e montaria | Leitura móvel ainda pendente; valores desconhecidos não viram zero |
+| Plano de prioridade | Regras disponíveis, alimentadas apenas por evidência reconhecida |
 | Gestos | Teste nativo na tela do próprio aplicativo, com confirmação visual posterior |
 | Coleta, caça, navegação e venda no Albion móvel | Ainda não habilitadas nem validadas |
 | Relatório | ZIP local com eventos, observação e última imagem substituída |
 
 Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_VALIDATED` permanece false; o aplicativo não envia toques ao Albion nesta primeira base. O próximo marco é obter capturas reais do cliente Android para implementar e validar controles, inventário e alvos específicos. Layout e ações do Windows não certificam a interface móvel.
+
+## Ajustes 0.1.1
+
+O primeiro relatório real do Odin confirmou captura e OCR, mas a fração de vida apareceu sem o rótulo textual exigido anteriormente. O leitor agora cruza texto, posição e bandas do HUD; não aceita qualquer fração do chat ou da barra de energia como vida. Carga real permanece desconhecida até haver um leitor de inventário. A parada é idempotente e conserva o primeiro motivo, inclusive quando chega um callback tardio da projeção.
+
+Não há nova captura do usuário comprovando a 0.1.1 em hardware. Os testes usam dados e imagens sintéticos; a captura privada recebida não pertence ao repositório nem aos artefatos públicos.
 
 ## Aparelho de referência
 

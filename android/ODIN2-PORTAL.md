@@ -1,6 +1,6 @@
 # Primeiro teste no Odin 2 Portal
 
-Odin 2 Portal Pro é o aparelho de referência do projeto Android. O foco é Albion Américas, sem root. Esta versão 0.1.0 ainda observa o jogo e valida o caminho de captura/OCR/toque em uma tela própria. Não coleta, caça, navega nem vende automaticamente no Albion.
+Odin 2 Portal Pro é o aparelho de referência do projeto Android. O foco é Albion Américas, sem root. Esta versão 0.1.1 ainda observa o jogo e valida o caminho de captura/OCR/toque em uma tela própria. Não coleta, caça, navega nem vende automaticamente no Albion.
 
 ## Perfil de compatibilidade
 
@@ -11,13 +11,13 @@ Odin 2 Portal Pro é o aparelho de referência do projeto Android. O foco é Alb
 | Entrada do aplicativo | Toque por serviço de acessibilidade autorizado |
 | Botões e analógicos físicos | Sem mapeamento automático pelo Autobot |
 | Conta/servidor | Albion Américas; login feito pelo usuário |
-| Assinatura | A mesma chave fixa do APK Android 0.1.0 |
+| Assinatura | A mesma chave fixa do APK Android 0.1.1 |
 
 O relatório registra fabricante, modelo, API e dimensões capturadas. Use esses valores reais para validar o aparelho; a CI não simula CPU/GPU nem o firmware da AYN. Não é necessário gerar outro APK apenas para mudar o aparelho de referência.
 
 ## Instalação e diagnóstico
 
-1. Copie o APK Android 0.1.0 assinado já entregue para o Odin e tente instalar. Se aparecer um bloqueio do Play Protect, registre a mensagem; não assumir que trocar de aparelho resolve esse bloqueio.
+1. Copie o APK Android 0.1.1 assinado já entregue para o Odin e tente instalar. Se aparecer um bloqueio do Play Protect, registre a mensagem; não assumir que trocar de aparelho resolve esse bloqueio.
 2. Abra o Autobot e toque em **Habilitar acessibilidade**. Habilite apenas o serviço do Autobot para este teste. Caso o Android mostre explicitamente **Configuração restrita**, consulte as informações do app: **Configurações → Apps → Autobot Albion → menu de três pontos → Permitir configurações restritas**, e retorne à Acessibilidade. Esse ajuste é uma autorização por aplicativo depois da instalação; não remove um bloqueio de instalação do Play Protect. [Orientação oficial do Android](https://support.google.com/android/answer/12623953?hl=pt-BR).
 3. Em paisagem, toque em **Testar captura e toque** e autorize o compartilhamento da tela. Aguarde **TOQUE CONFIRMADO**, sem tocar no alvo manualmente. O OCR pode levar alguns segundos na primeira execução.
 4. Use **PARAR** pela notificação ou pelo botão flutuante. Volte ao painel e confira os contadores. Um teste completo deve ter um gesto e um resultado confirmado.

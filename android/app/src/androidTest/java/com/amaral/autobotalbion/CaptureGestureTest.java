@@ -60,6 +60,8 @@ public final class CaptureGestureTest {
         assertTrue("capture continues after resize",Session.INSTANCE.frames>oldFrames);assertEquals(1,Session.INSTANCE.gestures);
         context.startService(new Intent(context,CaptureService.class).setAction(CaptureService.STOP));
         until=SystemClock.elapsedRealtime()+5000;while(Session.INSTANCE.active && SystemClock.elapsedRealtime()<until)SystemClock.sleep(100);
-        assertFalse(Session.INSTANCE.active);int count=Session.INSTANCE.gestures;SystemClock.sleep(1500);assertEquals(count,Session.INSTANCE.gestures);
+        assertFalse(Session.INSTANCE.active);int count=Session.INSTANCE.gestures;long stoppedToken=Session.INSTANCE.token;SystemClock.sleep(1500);assertEquals(count,Session.INSTANCE.gestures);
+        assertEquals("Sessão interrompida.",Session.INSTANCE.detail);
+        Session.INSTANCE.stop("Late projection callback");assertEquals("Sessão interrompida.",Session.INSTANCE.detail);assertEquals(stoppedToken,Session.INSTANCE.token);
     }
 }

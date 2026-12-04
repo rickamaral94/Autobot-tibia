@@ -39,7 +39,7 @@ jobs:
       - name: Stage unsigned APK and signing verifier
         run: |
           mkdir -p android-package
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk android-package/AutobotAlbion-Android-0.1.0-unsigned.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk android-package/AutobotAlbion-Android-0.1.1-unsigned.apk
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" android-package/apksigner.jar
       - uses: actions/upload-artifact@v4
         with:
@@ -104,7 +104,7 @@ jobs:
             adb exec-out screencap -p > android-test-screen.png
             adb exec-out run-as com.amaral.autobotalbion cat cache/Albion-Android-relatorio.zip > android-test-report.zip
             python3 -c "import zipfile; p='android-test-report.zip'; print(zipfile.ZipFile(p).read('report.json').decode() if zipfile.is_zipfile(p) else 'No session report before initialization')"
-            grep -q 'OK (1 test)' android-device-test.log
+            grep -q 'OK (2 tests)' android-device-test.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
