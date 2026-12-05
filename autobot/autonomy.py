@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import time
 from .knowledge.store import normalize
-from .knowledge.routing import safe_city_route
+from .knowledge.routing import ROYAL_CITIES as ROYAL_CITIES, safe_city_route
 from .models import Rect
 
 @dataclass
