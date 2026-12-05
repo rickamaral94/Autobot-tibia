@@ -25,7 +25,14 @@ public final class CaptureService extends Service {
     private volatile int width,height;
     private int requestedWidth,requestedHeight;
     private String stableScope="";private long scopeSince=0;
-    private long lastAccepted=0;
+    private long lastAccepted=0,lastWait=0;
+    private String waiting="";
+    private void captureWait(String reason,String detail){
+        Session s=Session.INSTANCE;if(!s.active)return;long now=SystemClock.elapsedRealtime();
+        if(reason.equals(waiting) && now-lastWait<5000)return;waiting=reason;lastWait=now;
+        if(s.report!=null)s.report.event("capture_wait",reason+"; "+detail+"; foreground="+s.foreground+"; activity="+s.activity+"; visible="+s.contentVisible);
+        s.update("Aguardando captura",detail);
+    }
     private final Runnable tick=new Runnable(){public void run(){if(!closing && reader!=null){frame(reader);if(handler!=null)handler.postDelayed(this,950);}}};
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
         @Override public void onStop(){Session.INSTANCE.stop("Captura encerrada pelo Android. É necessária uma nova autorização para reiniciar.");stopSelf();}
@@ -72,9 +79,12 @@ public final class CaptureService extends Service {
         try{
             Session s=Session.INSTANCE;long now=SystemClock.elapsedRealtime();
             if(now-lastAccepted<900)return; // mantém o último quadro disponível para o próximo tick
-            image=source.acquireLatestImage();if(image==null)return;
-            if(!s.active || !s.contentVisible)return;
-            AlbionAccessibilityService control=AlbionAccessibilityService.connected;if(control==null || control.foregroundBounds()==null || !s.allowedForeground()){stableScope="";return;}
+            image=source.acquireLatestImage();if(image==null){captureWait("no_image","O Android ainda não entregou um quadro da tela compartilhada.");return;}
+            if(!s.active)return;if(!s.contentVisible){captureWait("hidden","O conteúdo compartilhado não está visível.");return;}
+            AlbionAccessibilityService control=AlbionAccessibilityService.connected;
+            if(control==null){stableScope="";captureWait("no_accessibility","Serviço de acessibilidade desconectado. Confira a permissão do Autobot.");return;}
+            if(control.foregroundBounds()==null){stableScope="";captureWait("no_window","A acessibilidade não conseguiu ler a janela em primeiro plano.");return;}
+            if(!s.allowedForeground()){stableScope="";captureWait("outside_scope","Volte ao Albion ou à tela de teste solicitada.");return;}
             String currentScope=s.foreground+":"+s.activity;
             if(!currentScope.equals(stableScope)){stableScope=currentScope;scopeSince=now;return;}
             if(now-scopeSince<1000)return; // descarta buffers anteriores à entrada no aplicativo autorizado
@@ -83,7 +93,7 @@ public final class CaptureService extends Service {
             Bitmap padded=Bitmap.createBitmap(stride/pixel,image.getHeight(),Bitmap.Config.ARGB_8888);padded.copyPixelsFromBuffer(buffer);
             bitmap=Bitmap.createBitmap(padded,0,0,image.getWidth(),image.getHeight());if(bitmap!=padded)padded.recycle();
             if(bitmap.getWidth()>1280){Bitmap scaled=Bitmap.createScaledBitmap(bitmap,1280,Math.max(1,Math.round(bitmap.getHeight()*1280f/bitmap.getWidth())),true);bitmap.recycle();bitmap=scaled;}
-            lastAccepted=now;
+            lastAccepted=now;waiting="";
             if(analyzer.accept(bitmap,now,s.token,s.epoch))bitmap=null;
         }catch(Exception e){if(Session.INSTANCE.active){if(Session.INSTANCE.report!=null)Session.INSTANCE.report.event("capture_error",e.toString());Session.INSTANCE.update("Captura indisponível",e.getMessage()==null?e.toString():e.getMessage());}}
         finally{if(image!=null)image.close();if(bitmap!=null)bitmap.recycle();}

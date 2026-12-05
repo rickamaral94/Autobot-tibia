@@ -40,6 +40,7 @@ public final class InspectionFlowTest {
             long begun=SystemClock.elapsedRealtime()+10000;while((Session.INSTANCE.token<=previousToken || !Session.INSTANCE.active || !Session.INSTANCE.inspection) && SystemClock.elapsedRealtime()<begun)SystemClock.sleep(50);
             assertTrue("new inspection session started",Session.INSTANCE.token>previousToken && Session.INSTANCE.active && Session.INSTANCE.inspection && Session.INSTANCE.diagnostic);
             long end=SystemClock.elapsedRealtime()+80000;while(Session.INSTANCE.confirmed<1 && SystemClock.elapsedRealtime()<end)SystemClock.sleep(200);
+            System.out.println("INSPECTION_STATE foreground="+Session.INSTANCE.foreground+" activity="+Session.INSTANCE.activity+" active="+Session.INSTANCE.active+" visible="+Session.INSTANCE.contentVisible+" frames="+Session.INSTANCE.frames+" detail="+Session.INSTANCE.detail);
             assertEquals(Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);SystemClock.sleep(1800);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);
             Session.INSTANCE.report.export(context);
         }finally{
