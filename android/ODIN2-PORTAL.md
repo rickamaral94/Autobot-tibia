@@ -11,25 +11,25 @@ Odin 2 Portal Pro é o aparelho de referência do projeto Android. O foco é Alb
 | Entrada do aplicativo | Toque por serviço de acessibilidade autorizado |
 | Botões e analógicos físicos | Sem mapeamento automático pelo Autobot |
 | Conta/servidor | Albion Américas; login feito pelo usuário |
-| Assinatura | A mesma chave fixa do APK Android 0.2.0 |
+| Assinatura | A mesma chave fixa do APK Android 0.2.1 |
 
 O relatório registra fabricante, modelo, API e dimensões capturadas. Use esses valores reais para validar o aparelho; a CI não simula CPU/GPU nem o firmware da AYN. Não é necessário gerar outro APK apenas para mudar o aparelho de referência.
 
 ## Instalação e diagnóstico
 
-1. Copie o APK Android 0.2.0 assinado já entregue para o Odin e tente instalar. Se aparecer um bloqueio do Play Protect, registre a mensagem; não assumir que trocar de aparelho resolve esse bloqueio.
+1. Copie o APK Android 0.2.1 assinado já entregue para o Odin e tente instalar. Se aparecer um bloqueio do Play Protect, registre a mensagem; não assumir que trocar de aparelho resolve esse bloqueio.
 2. Abra o Autobot e toque em **Habilitar acessibilidade**. Habilite apenas o serviço do Autobot para este teste. Caso o Android mostre explicitamente **Configuração restrita**, consulte as informações do app: **Configurações → Apps → Autobot Albion → menu de três pontos → Permitir configurações restritas**, e retorne à Acessibilidade. Esse ajuste é uma autorização por aplicativo depois da instalação; não remove um bloqueio de instalação do Play Protect. [Orientação oficial do Android](https://support.google.com/android/answer/12623953?hl=pt-BR).
 3. Em paisagem, toque em **Testar captura e toque** e autorize o compartilhamento da tela. Aguarde **TOQUE CONFIRMADO**, sem tocar no alvo manualmente. O OCR pode levar alguns segundos na primeira execução.
 4. Use **PARAR** pela notificação ou pelo botão flutuante. Volte ao painel e confira os contadores. Um teste completo deve ter um gesto e um resultado confirmado.
 
 ## Inspeção automática limitada
 
-1. Conecte o personagem no Albion, em paisagem, com o HUD e o mapa visíveis.
+1. Conecte o personagem no Albion, em paisagem, com os controles da tela visíveis.
 2. No Autobot, escolha **Inspecionar inventário automaticamente**, autorize a captura e retorne ao jogo.
 3. Aguarde até **Inventário inspecionado**. O aplicativo pode abrir o menu com um toque ou apenas ler se já estiver aberto. Não feche o inventário durante a leitura.
-4. Pare pela notificação ou pelo botão flutuante e exporte o ZIP. Se a tarefa não confirmar em 60 segundos, ela não fará novos toques; exporte o relatório dessa tentativa.
+4. Pare pela notificação ou pelo botão flutuante e exporte o ZIP. Se a inspeção falhar, exporte o ZIP com a mensagem que diferencia alvo ausente, painel não confirmado e carga não lida.
 
-A posição do botão foi preparada a partir do perfil observado do Odin, mas ainda exige teste físico da 0.2.0. A carga atual e o indicador secundário são registrados separadamente. O maior orienta a prioridade conservadora; a venda em si não é executada.
+O detector foi avaliado em capturas do Odin com inventário fechado e aberto, incluindo variações de escala e posição. O teste físico da 0.2.1 ainda está pendente. A carga atual e o indicador secundário são registrados separadamente. O maior orienta a prioridade conservadora; a venda em si não é executada.
 
 ## Observação manual
 
