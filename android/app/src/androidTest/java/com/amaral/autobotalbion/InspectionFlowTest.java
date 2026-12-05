@@ -52,7 +52,11 @@ public final class InspectionFlowTest {
             float left = area.left + (area.width() - 1280 * scale) / 2;
             float top = area.top + (area.height() - 720 * scale) / 2;
             device.click(Math.round(left + 1169 * scale), Math.round(top + 54 * scale));
-            tapButton(device, "Salvar botão marcado");
+            UiObject2 save = device.wait(Until.findObject(By.text("Salvar botão marcado").enabled(true)), 10000);
+            assertNotNull("marked control enables saving", save);
+            save.click();
+            assertTrue("calibration screen closes after saving", device.wait(
+                    Until.gone(By.desc("Captura do Albion para marcar o botão do inventário")), 10000));
             assertNotNull("persisted user-selected calibration", InventoryCalibrationStore.load(context));
             UiObject2 start=device.wait(Until.findObject(By.text("Testar inspeção automática")),2000);
             if(start==null){new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().text("Testar inspeção automática"));start=device.wait(Until.findObject(By.text("Testar inspeção automática")),10000);}

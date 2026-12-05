@@ -39,6 +39,7 @@ public final class InventoryCalibrationActivity extends Activity {
         content.addView(instructions);
         Button save = new Button(this);
         save.setText("Salvar botão marcado");
+        save.setAllCaps(false);
         save.setEnabled(false);
         Preview preview = new Preview(save, instructions);
         content.addView(preview, new LinearLayout.LayoutParams(-1, 0, 1));
