@@ -16,6 +16,7 @@ public final class CaptureGestureTest {
     }
     @org.junit.After public void exportEvidence() throws Exception {
         if(Session.INSTANCE.report!=null)Session.INSTANCE.report.export(InstrumentationRegistry.getInstrumentation().getTargetContext());
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).setOrientationNatural();
     }
     @Test public void realCaptureOcrGestureAndObservedResult() throws Exception {
         Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
