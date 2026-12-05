@@ -11,7 +11,11 @@ public final class InspectionScene {
         if(!opened){
             p.setTextSize(26);c.drawText("ÁREA DE TESTE",850,42,p);
             p.setColor(Color.rgb(238,190,30));c.drawCircle(1169,54,27,p);p.setColor(Color.rgb(125,37,32));c.drawCircle(1169,54,21,p);p.setColor(Color.rgb(255,232,162));c.drawRect(1162,47,1176,61,p);
-            p.setTextSize(26);c.drawText("SYNTHETIC INVENTORY INSPECTION",350,350,p);
+            // A second circular control is present but lies outside the marked point.
+            p.setColor(Color.rgb(238,190,30));c.drawCircle(1235,36,22,p);
+            p.setColor(Color.rgb(92,32,23));c.drawCircle(1235,36,16,p);
+            p.setColor(Color.YELLOW);c.drawCircle(1235,36,6,p);
+            p.setColor(Color.WHITE);p.setTextSize(26);c.drawText("SYNTHETIC INVENTORY INSPECTION",350,350,p);
         }else{
             p.setColor(Color.rgb(227,193,147));c.drawRect(850,0,1275,720,p);p.setColor(Color.BLACK);p.setTextSize(32);c.drawText("Inventário",950,70,p);
             p.setTextSize(26);c.drawText("7% (243%)",1000,415,p);p.setTextSize(21);c.drawText("Classificar",1010,665,p);c.drawText("Empilhar",1150,665,p);

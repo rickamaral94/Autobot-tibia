@@ -1,5 +1,9 @@
 package com.amaral.autobotalbion;
 import android.content.*;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import org.json.JSONObject;
+import java.util.zip.ZipFile;
 import android.os.SystemClock;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -29,6 +33,31 @@ public final class InspectionFlowTest {
                 if(AlbionAccessibilityService.connected!=null && AlbionAccessibilityService.connected.foregroundBounds()!=null)break;
             }
             assertNotNull(AlbionAccessibilityService.connected);
+            // Teach the real production activity using an app-owned screenshot with two circular controls.
+            Session.INSTANCE.diagnostic = false;
+            Session.INSTANCE.report = new ReportStore(context);
+            Bitmap reference = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888);
+            try {
+                InspectionScene.draw(new Canvas(reference), 1280, 720, false);
+                Session.INSTANCE.report.evidence(new JSONObject().put("inventory_open", false)
+                        .put("hud", new JSONObject()), reference);
+            } finally {
+                reference.recycle();
+            }
+            tapButton(device, "Calibrar botão do inventário");
+            UiObject2 preview = device.wait(Until.findObject(By.desc("Captura do Albion para marcar o botão do inventário")), 10000);
+            assertNotNull("calibration preview", preview);
+            android.graphics.Rect area = preview.getVisibleBounds();
+            float scale = Math.min(area.width() / 1280f, area.height() / 720f);
+            float left = area.left + (area.width() - 1280 * scale) / 2;
+            float top = area.top + (area.height() - 720 * scale) / 2;
+            device.click(Math.round(left + 1169 * scale), Math.round(top + 54 * scale));
+            UiObject2 save = device.wait(Until.findObject(By.text("Salvar botão marcado").enabled(true)), 10000);
+            assertNotNull("marked control enables saving", save);
+            save.click();
+            assertTrue("calibration screen closes after saving", device.wait(
+                    Until.gone(By.desc("Captura do Albion para marcar o botão do inventário")), 10000));
+            assertNotNull("persisted user-selected calibration", InventoryCalibrationStore.load(context));
             UiObject2 start=device.wait(Until.findObject(By.text("Testar inspeção automática")),2000);
             if(start==null){new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().text("Testar inspeção automática"));start=device.wait(Until.findObject(By.text("Testar inspeção automática")),10000);}
             long previousToken=Session.INSTANCE.token;
@@ -47,11 +76,23 @@ public final class InspectionFlowTest {
             long end=SystemClock.elapsedRealtime()+80000;while(Session.INSTANCE.confirmed<1 && SystemClock.elapsedRealtime()<end)SystemClock.sleep(200);
             System.out.println("INSPECTION_STATE foreground="+Session.INSTANCE.foreground+" activity="+Session.INSTANCE.activity+" active="+Session.INSTANCE.active+" visible="+Session.INSTANCE.contentVisible+" frames="+Session.INSTANCE.frames+" detail="+Session.INSTANCE.detail);
             assertEquals(Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);SystemClock.sleep(1800);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);
-            Session.INSTANCE.report.export(context);
+            try (ZipFile report = new ZipFile(Session.INSTANCE.report.export(context))) {
+                assertNotNull("first post-gesture frame is retained", report.getEntry("first-after-gesture.jpg"));
+            }
         }finally{
             Session.INSTANCE.stop("Inspection test stopped");context.stopService(new Intent(context,CaptureService.class));SystemClock.sleep(1000);
             if(Session.INSTANCE.inspection && Session.INSTANCE.report!=null)Session.INSTANCE.report.export(context);
             shell(automation,"wm size "+oldW+"x"+oldH);shell(automation,"wm density "+oldDensity);device.setOrientationNatural();
         }
     }
+    private void tapButton(UiDevice device, String text) throws Exception {
+        UiObject2 button = device.wait(Until.findObject(By.text(text)), 2000);
+        if (button == null) {
+            new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().text(text));
+            button = device.wait(Until.findObject(By.text(text)), 10000);
+        }
+        assertNotNull(text, button);
+        button.click();
+    }
+
 }

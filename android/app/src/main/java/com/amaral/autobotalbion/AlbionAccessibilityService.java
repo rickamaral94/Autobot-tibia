@@ -43,6 +43,15 @@ public final class AlbionAccessibilityService extends AccessibilityService {
             android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getSystemService(WindowManager.class).getDefaultDisplay().getRealMetrics(metrics);
             float ratio=(float)bitmapWidth/bitmapHeight,screen=(float)metrics.widthPixels/metrics.heightPixels,app=(float)bounds.width()/Math.max(1,bounds.height());
             float x,y;
+            if (inspection && (Math.abs(ratio-screen) >= .01 || bounds.left > metrics.widthPixels * .03
+                    || bounds.top > metrics.heightPixels * .03 || bounds.right < metrics.widthPixels * .97
+                    || bounds.bottom < metrics.heightPixels * .97)) {
+                if (s.report != null) s.report.event("gesture_blocked", "inventory_viewport; window=" + bounds
+                        + "; display=" + metrics.widthPixels + "x" + metrics.heightPixels
+                        + "; capture=" + bitmapWidth + "x" + bitmapHeight);
+                onStarted.accept(false);
+                return;
+            }
             if(Math.abs(ratio-screen)<.025){x=bx*metrics.widthPixels/bitmapWidth;y=by*metrics.heightPixels/bitmapHeight;}
             else if(Math.abs(ratio-app)<.025){x=bounds.left+bx*bounds.width()/bitmapWidth;y=bounds.top+by*bounds.height()/bitmapHeight;}
             else{s.update("Geometria incerta","Proporção da captura não corresponde à tela/janela; nenhum gesto enviado.");onStarted.accept(false);return;}
@@ -54,7 +63,7 @@ public final class AlbionAccessibilityService extends AccessibilityService {
                 @Override public void onCancelled(GestureDescription g){inFlight.set(false);if(s.report!=null)s.report.event("gesture_cancelled","Gesto interrompido; não repetir automaticamente.");}
             },main);
             onStarted.accept(accepted);
-            if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent",inspection?"Toque limitado no menu de inventário; aguardar confirmação.":"Gesto de teste enviado; resultado ainda não confirmado.");}else{inFlight.set(false);if(s.report!=null)s.report.event("gesture_blocked","dispatchGesture rejected by Android");}
+            if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent",inspection?"Marcado=" + bx + "," + by + "; toque=" + x + "," + y + "; janela=" + bounds + "; display=" + metrics.widthPixels + "x" + metrics.heightPixels:"Gesto de teste enviado; resultado ainda não confirmado.");}else{inFlight.set(false);if(s.report!=null)s.report.event("gesture_blocked","dispatchGesture rejected by Android");}
         });
     }
     private void refreshOverlay(){

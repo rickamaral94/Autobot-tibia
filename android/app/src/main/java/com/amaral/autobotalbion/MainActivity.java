@@ -19,12 +19,13 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);int pad=dp(22);box.setPadding(pad,pad,pad,pad);scroll.addView(box);
         TextView title=text("Autobot Albion · Android",24,Color.WHITE);box.addView(title);
         box.addView(text(BuildConfig.VERSION_NAME+" · Captura, OCR e planejamento local",15,0xff9ad8b5));
-        box.addView(text("Base experimental. O controle automático de coleta, caça e venda no cliente Android ainda não está habilitado. A inspeção automática pode abrir o inventário com um toque, ler a carga e parar a tarefa. Não movimenta o personagem nem vende itens.",16,0xffd4dfda));
+        box.addView(text("Base experimental. O controle automático de coleta, caça e venda no cliente Android ainda não está habilitado. Marque o botão do inventário uma vez no seu HUD para o app poder abrir a mochila e ler a carga. Não movimenta o personagem nem vende itens.",16,0xffd4dfda));
         status=text("Pronto",21,Color.WHITE);detail=text("",16,0xffd4dfda);counters=text("",14,0xff9ad8b5);box.addView(status);box.addView(detail);box.addView(counters);
         add(box,"1. Habilitar acessibilidade",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         add(box,"Permitir notificações (opcional)",()->{if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},4);});
         add(box,"Testar captura e toque",()->request(true));
         add(box,"Observar Albion e planejar",()->request(false));
+        add(box,"Calibrar botão do inventário",()->startActivity(new Intent(this,InventoryCalibrationActivity.class)));
         add(box,"Inspecionar inventário automaticamente",()->request(false,true));
         if(BuildConfig.DEBUG)add(box,"Testar inspeção automática",()->request(true,true));
         add(box,"Abrir Albion",this::openGame);
@@ -40,6 +41,11 @@ public final class MainActivity extends Activity {
     private void request(boolean diagnostic,boolean inspection){
         if(AlbionAccessibilityService.connected==null){Toast.makeText(this,"Habilite o serviço de acessibilidade do Autobot nas configurações.",Toast.LENGTH_LONG).show();startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));return;}
         if(Session.INSTANCE.active){Toast.makeText(this,"Pare a sessão atual antes de iniciar outra captura.",Toast.LENGTH_LONG).show();return;}
+        if (inspection && !diagnostic && InventoryCalibrationStore.load(this) == null) {
+            Toast.makeText(this, "Use Observar Albion com a mochila fechada e depois Calibrar botão do inventário.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         requestedDiagnostic=diagnostic;requestedInspection=inspection;startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(),8);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
