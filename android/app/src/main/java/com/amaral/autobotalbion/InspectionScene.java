@@ -9,7 +9,7 @@ public final class InspectionScene {
         p.setColor(Color.rgb(206,69,53));c.drawRect(95,40,280,70,p);p.setColor(Color.rgb(40,121,200));c.drawRect(95,72,280,96,p);
         p.setColor(Color.WHITE);p.setTextSize(20);c.drawText("2227/2227",120,63,p);p.setTextSize(18);c.drawText("241/241",125,92,p);
         if(!opened){
-            p.setTextSize(26);c.drawText("ÁREA DE TESTE",850,42,p);
+            p.setTextSize(26);c.drawText("Yew Wood",900,42,p);
             p.setColor(Color.rgb(238,190,30));c.drawCircle(1169,54,27,p);p.setColor(Color.rgb(125,37,32));c.drawCircle(1169,54,21,p);p.setColor(Color.rgb(255,232,162));c.drawRect(1162,47,1176,61,p);
             // A second circular control is present but lies outside the marked point.
             p.setColor(Color.rgb(238,190,30));c.drawCircle(1235,36,22,p);

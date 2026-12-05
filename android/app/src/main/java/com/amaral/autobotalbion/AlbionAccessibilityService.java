@@ -76,7 +76,11 @@ public final class AlbionAccessibilityService extends AccessibilityService {
             WindowManager.LayoutParams p=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=40;wm.addView(overlay,p);
         }
-        if(overlayLabel!=null)overlayLabel.setText(s.inspection?s.status:"Autobot · captura local");
+        if (overlayLabel != null) {
+            Session.ReturnHint hint = s.returnHint;
+            String label = hint == null ? (s.inspection ? s.status : "Autobot · captura local") : hint.nextStep();
+            overlayLabel.setText(label);
+        }
     }
     @Override public void onInterrupt(){Session.INSTANCE.stop("Serviço de acessibilidade interrompido.");stopService(new android.content.Intent(this,CaptureService.class));}
     @Override public void onDestroy(){Session.INSTANCE.remove(refresh);Session.INSTANCE.stop("Acessibilidade desconectada.");stopService(new android.content.Intent(this,CaptureService.class));if(overlay!=null){getSystemService(WindowManager.class).removeView(overlay);overlay=null;}if(connected==this)connected=null;super.onDestroy();}

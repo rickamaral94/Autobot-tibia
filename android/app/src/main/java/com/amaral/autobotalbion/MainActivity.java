@@ -11,7 +11,7 @@ import android.view.*;
 import android.widget.*;
 
 public final class MainActivity extends Activity {
-    private TextView status,detail,counters;
+    private TextView status,detail,counters,returnRoute;
     private boolean requestedDiagnostic,requestedInspection;
     private final Runnable refresh=this::render;
     @Override public void onCreate(Bundle state){
@@ -21,6 +21,9 @@ public final class MainActivity extends Activity {
         box.addView(text(BuildConfig.VERSION_NAME+" · Captura, OCR e planejamento local",15,0xff9ad8b5));
         box.addView(text("Base experimental. O controle automático de coleta, caça e venda no cliente Android ainda não está habilitado. Marque o botão do inventário uma vez no seu HUD para o app poder abrir a mochila e ler a carga. Não movimenta o personagem nem vende itens.",16,0xffd4dfda));
         status=text("Pronto",21,Color.WHITE);detail=text("",16,0xffd4dfda);counters=text("",14,0xff9ad8b5);box.addView(status);box.addView(detail);box.addView(counters);
+        returnRoute = text("", 15, 0xff9ad8b5);
+        returnRoute.setVisibility(View.GONE);
+        box.addView(returnRoute);
         add(box,"1. Habilitar acessibilidade",()->startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         add(box,"Permitir notificações (opcional)",()->{if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},4);});
         add(box,"Testar captura e toque",()->request(true));
@@ -57,7 +60,16 @@ public final class MainActivity extends Activity {
         }catch(RuntimeException e){Session.INSTANCE.stop("Não foi possível iniciar a sessão: "+e.getMessage());}
     }
     private void openGame(){Intent intent=getPackageManager().getLaunchIntentForPackage(com.amaral.autobotalbion.core.TouchGate.ALBION_PACKAGE);if(intent==null){Toast.makeText(this,"Albion não encontrado neste aparelho.",Toast.LENGTH_LONG).show();return;}startActivity(intent);}
-    private void render(){Session s=Session.INSTANCE;status.setText(s.status);detail.setText(s.detail);counters.setText("Quadros lidos: "+s.frames+" · Gestos enviados: "+s.gestures+" · Resultados confirmados: "+s.confirmed);}
+    private void render() {
+        Session s = Session.INSTANCE;
+        status.setText(s.status);
+        detail.setText(s.detail);
+        counters.setText("Quadros lidos: " + s.frames + " · Gestos enviados: " + s.gestures
+                + " · Resultados confirmados: " + s.confirmed);
+        Session.ReturnHint hint = s.returnHint;
+        returnRoute.setVisibility(hint == null ? View.GONE : View.VISIBLE);
+        returnRoute.setText(hint == null ? "" : (s.active ? "" : "Última leitura. ") + hint.summary());
+    }
     private void shareReport(){
         try{if(Session.INSTANCE.report==null){Toast.makeText(this,"Inicie um teste primeiro.",Toast.LENGTH_SHORT).show();return;}
             Session.INSTANCE.report.export(this);Uri uri=Uri.parse("content://"+getPackageName()+".reports/report.zip");Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newRawUri("relatório",uri));startActivity(Intent.createChooser(send,"Exportar relatório do Autobot"));

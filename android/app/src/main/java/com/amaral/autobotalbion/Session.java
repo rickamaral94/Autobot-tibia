@@ -14,6 +14,8 @@ public final class Session {
     public volatile int epoch=0,frames=0,gestures=0,confirmed=0;
     public volatile long token=0,inspectionDeadline=0;
     public volatile ReportStore report;
+    public record ReturnHint(String nextStep, String summary) {}
+    public volatile ReturnHint returnHint;
     public volatile DecisionEngine engine=new DecisionEngine();
     private final CopyOnWriteArrayList<Runnable> listeners=new CopyOnWriteArrayList<>();
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -22,6 +24,7 @@ public final class Session {
     public synchronized void begin(Context context,boolean test){begin(context,test,false);}
     public synchronized void begin(Context context,boolean test,boolean inspect){
         token++;epoch++;active=true;diagnostic=test;inspection=inspect;inspectionDeadline=inspect?android.os.SystemClock.elapsedRealtime()+InspectionTask.START_TIMEOUT_MS:0;frames=gestures=confirmed=0;contentVisible=true;engine=new DecisionEngine();
+        returnHint = null;
         report=new ReportStore(context);report.event("start",inspect?"Inspeção limitada do inventário; um toque no menu, sem ações no mundo":test?"Teste na tela do próprio app":"Observação do Albion, sem executor móvel certificado");
         update("Iniciando","Aguardando quadros após a autorização de captura.");
     }
