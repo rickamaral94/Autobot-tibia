@@ -39,6 +39,11 @@ public final class InspectionFlowTest {
             assertTrue(allowed);
             long begun=SystemClock.elapsedRealtime()+10000;while((Session.INSTANCE.token<=previousToken || !Session.INSTANCE.active || !Session.INSTANCE.inspection) && SystemClock.elapsedRealtime()<begun)SystemClock.sleep(50);
             assertTrue("new inspection session started",Session.INSTANCE.token>previousToken && Session.INSTANCE.active && Session.INSTANCE.inspection && Session.INSTANCE.diagnostic);
+            // First immersive launch may show an Android-owned tutorial above the fixture.
+            // Dismiss that tutorial through the test driver; the app must keep blocking system windows.
+            UiObject2 tutorial=device.wait(Until.findObject(By.res("android","immersive_cling_confirm")),5000);
+            if(tutorial==null)tutorial=device.findObject(By.pkg("android").text(Pattern.compile("(?i)(got it|entendi)")));
+            if(tutorial!=null)tutorial.click();
             long end=SystemClock.elapsedRealtime()+80000;while(Session.INSTANCE.confirmed<1 && SystemClock.elapsedRealtime()<end)SystemClock.sleep(200);
             System.out.println("INSPECTION_STATE foreground="+Session.INSTANCE.foreground+" activity="+Session.INSTANCE.activity+" active="+Session.INSTANCE.active+" visible="+Session.INSTANCE.contentVisible+" frames="+Session.INSTANCE.frames+" detail="+Session.INSTANCE.detail);
             assertEquals(Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);SystemClock.sleep(1800);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);
