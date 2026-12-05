@@ -13,7 +13,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class FrameAnalyzer implements AutoCloseable {
     private final KnowledgeStore knowledge;
     private final TextRecognizer recognizer;
-    public FrameAnalyzer(android.content.Context context) throws java.io.IOException,JSONException { knowledge=new KnowledgeStore(context);recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS); }
+    private final InventoryCalibration calibration;
+    public FrameAnalyzer(android.content.Context context) throws java.io.IOException,JSONException {
+        knowledge = new KnowledgeStore(context);
+        recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        calibration = InventoryCalibrationStore.load(context);
+    }
     private final AtomicBoolean busy=new AtomicBoolean();
     private final InspectionTask inspectionTask=new InspectionTask(SystemClock.elapsedRealtime());
     private boolean inspectionConfirmed;
@@ -31,7 +36,7 @@ public final class FrameAnalyzer implements AutoCloseable {
     }
     private static final class DiagnosticTarget {
         final Patch primary;
-        final InventoryControl.Target inventory;
+        final InventoryCalibration.Point inventory;
         final int width, height, epoch;
         final long token, created;
 
@@ -39,11 +44,11 @@ public final class FrameAnalyzer implements AutoCloseable {
             this(bitmap, new Patch(bitmap, bounds), null, token, epoch);
         }
 
-        DiagnosticTarget(Bitmap bitmap, InventoryControl.Target inventory, long token, int epoch) {
+        DiagnosticTarget(Bitmap bitmap, InventoryCalibration.Point inventory, long token, int epoch) {
             this(bitmap, null, inventory, token, epoch);
         }
 
-        private DiagnosticTarget(Bitmap bitmap, Patch primary, InventoryControl.Target inventory,
+        private DiagnosticTarget(Bitmap bitmap, Patch primary, InventoryCalibration.Point inventory,
                                  long token, int epoch) {
             this.primary = primary;
             this.inventory = inventory;
@@ -72,10 +77,10 @@ public final class FrameAnalyzer implements AutoCloseable {
             if (inspect && s.active && token == s.token) inspectionTask.changed();
             return false;
         }
-        InventoryControl.Target currentButton = inspect && pending.sameGeometry(bitmap)
-                ? InventoryButton.find(bitmap) : null;
+        InventoryCalibration.Point currentButton = inspect && pending.sameGeometry(bitmap)
+                ? matchInventoryButton(bitmap) : null;
         boolean matches = pending.sameGeometry(bitmap) && (inspect
-                ? pending.inventory.sameLocation(currentButton) : pending.primary.matches(bitmap));
+                ? pending.inventory.equals(currentButton) : pending.primary.matches(bitmap));
         if (!matches) {
             if (inspect) inspectionTask.changed();
             s.report.event("target_changed", "Controle mudou de posição ou deixou de ser reconhecido.");
@@ -136,7 +141,12 @@ public final class FrameAnalyzer implements AutoCloseable {
             if(labelDiagnostic)health=Evidence.labeledHealth(raw);else if(hud!=null)health=hud.percent();
             // Only panel-anchored percentages are cargo evidence; chat is ignored.
             Double load=labelDiagnostic?Evidence.labeledPercent(raw,"carga|peso|load|weight"):inventory==null?null:inventory.effective();
-            if(s.inspection)inspect(bitmap,hud,inventory,captured,token,epoch);
+            if (s.inspection) {
+                if (inspectionTask.sentAt() >= 0 && captured > inspectionTask.sentAt()) {
+                    s.report.firstGestureResult(bitmap, s.frames, captured - inspectionTask.sentAt());
+                }
+                inspect(bitmap, hud, inventory, captured, token, epoch);
+            }
             DecisionEngine.Plan plan=s.engine.decide(new DecisionEngine.State(health,load,null,false,false,false,false,false));
             try{s.report.evidence(new JSONObject().put("health",health==null?JSONObject.NULL:health).put("load",load==null?JSONObject.NULL:load)
                 .put("health_source",labelDiagnostic?"diagnostic_label":hud==null?"unavailable":"albion_hud_red_blue")
@@ -217,17 +227,25 @@ public final class FrameAnalyzer implements AutoCloseable {
             setInspectionWait("Vida baixa reconhecida. Aguardando para abrir o inventário.", s);
             return;
         }
-        InventoryControl.Target button = InventoryButton.find(bitmap);
+        if (calibration == null) {
+            setInspectionWait("Marque o botão do inventário no Autobot ou abra a mochila para leitura.", s);
+            return;
+        }
+        InventoryCalibration.Point button = matchInventoryButton(bitmap);
         if (button == null) {
-            setInspectionWait("Controle de inventário ausente ou ambíguo na imagem.", s);
+            setInspectionWait("O botão marcado não corresponde à tela atual. Confira o HUD e a calibração.", s);
             return;
         }
         if (inspectionTask.offer()) {
             target = new DiagnosticTarget(bitmap, button, token, epoch);
-            s.report.event("inventory_target", "Centro=" + button.x() + "," + button.y()
-                    + "; raio=" + button.radius() + "; borda=" + button.rimSectors()
-                    + "; quadro=" + s.frames);
+            s.report.event("inventory_target", "Marcado=" + button.x() + "," + button.y()
+                    + "; quadro=" + s.frames + "; resolução=" + bitmap.getWidth() + "x" + bitmap.getHeight());
         }
+    }
+
+    private InventoryCalibration.Point matchInventoryButton(Bitmap bitmap) {
+        return calibration == null ? null
+                : calibration.match(bitmap.getWidth(), bitmap.getHeight(), bitmap::getPixel);
     }
 
     private void setInspectionWait(String reason, Session session) {
