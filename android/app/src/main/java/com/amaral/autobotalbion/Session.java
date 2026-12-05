@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import com.amaral.autobotalbion.core.DecisionEngine;
+import com.amaral.autobotalbion.core.InspectionTask;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class Session {
@@ -20,7 +21,7 @@ public final class Session {
     public void update(String state,String note){status=state;detail=note;for(Runnable r:listeners)main.post(r);}
     public synchronized void begin(Context context,boolean test){begin(context,test,false);}
     public synchronized void begin(Context context,boolean test,boolean inspect){
-        token++;epoch++;active=true;diagnostic=test;inspection=inspect;inspectionDeadline=inspect?android.os.SystemClock.elapsedRealtime()+60000:0;frames=gestures=confirmed=0;contentVisible=true;engine=new DecisionEngine();
+        token++;epoch++;active=true;diagnostic=test;inspection=inspect;inspectionDeadline=inspect?android.os.SystemClock.elapsedRealtime()+InspectionTask.START_TIMEOUT_MS:0;frames=gestures=confirmed=0;contentVisible=true;engine=new DecisionEngine();
         report=new ReportStore(context);report.event("start",inspect?"Inspeção limitada do inventário; um toque no menu, sem ações no mundo":test?"Teste na tela do próprio app":"Observação do Albion, sem executor móvel certificado");
         update("Iniciando","Aguardando quadros após a autorização de captura.");
     }

@@ -1,4 +1,4 @@
-# Autobot Albion — Android 0.2.0
+# Autobot Albion — Android 0.2.1
 
 Base nativa sem root para validar captura, OCR local e o caminho de gestos. O aplicativo pede autorização do Android para cada sessão de captura e usa um serviço de acessibilidade habilitado pelo usuário. O catálogo e as regras de prioridade vêm do projeto existente; o pacote não contém imagens nem código do cliente do jogo.
 
@@ -19,17 +19,19 @@ Base nativa sem root para validar captura, OCR local e o caminho de gestos. O ap
 
 Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_VALIDATED` permanece false; o modo de observação não envia toques ao Albion; a inspeção limitada é descrita abaixo. O próximo marco é obter capturas reais do cliente Android para implementar e validar controles, inventário e alvos específicos. Layout e ações do Windows não certificam a interface móvel.
 
-## Inspeção limitada 0.2.0
+## Inspeção limitada 0.2.1
 
 **Observar Albion e planejar** continua sem entradas no jogo. **Inspecionar inventário automaticamente** é uma tarefa separada e explícita: tenta abrir o menu com no máximo um toque, confirma o painel e lê sua carga. Se já estiver aberto, lê sem clicar. A tarefa não move, desmonta, equipa, coleta, combate, descarta nem vende.
 
-O perfil de botão é limitado ao Odin em paisagem. Exige HUD de vida, mapa conhecido e assinatura de cor do botão; botão, HUD e nome do mapa são comparados com um quadro posterior antes do toque. Permissão, janela, token, geometria e idade da imagem são checados novamente no envio. Gesto aceito não é repetido, mesmo se cancelado. A tarefa expira após 60 segundos sem confirmação. Mudança visual antes do envio exige reconhecer novamente. O modo de teste interno só aparece em builds de debug e usa desenho sintético na própria Activity.
+O detector busca um controle circular em diferentes posições e escalas no canto superior direito, combinando borda, face interna e contraste central. Um segundo quadro precisa localizar o controle na mesma região. Vida baixa reconhecida adia a abertura. A leitura do nome da zona e a comparação dos pixels do HUD foram retiradas dos pré-requisitos do menu. O gesto continua sujeito à janela em primeiro plano, sessão, geometria e atualidade do quadro. A tela de teste, exclusiva para debug, usa um desenho sintético deslocado e sem zona conhecida.
+
+O fluxo espera até 60 segundos por um controle elegível, até 8 segundos após o toque por evidência do painel e até 15 segundos após reconhecer o painel para ler a carga. O relatório registra cada marco independentemente. O reconhecimento tardio da tela permanece disponível para observação, mas não confirma retroativamente uma tentativa expirada.
 
 O leitor de inventário exige título e botões de classificar/empilhar no painel direito. Lê separadamente percentual atual e percentual secundário entre parênteses; usa o maior como referência conservadora de planejamento. Não usa percentuais do chat nem presume a identidade da montaria a partir desses números. Leitura de itens e sets continua pendente: `inventory_scan_complete` é false.
 
 Cada imagem exportada agora vem do mesmo quadro da observação JSON (`evidence_paired`, `frame_index`, `captured_ms`). Apenas `latest.jpg` é mantida e substituída. Isso corrige a divergência entre a imagem mais antiga e o último OCR dos relatórios anteriores. O primeiro motivo de parada é preservado.
 
-`GAME_EXECUTOR_VALIDATED` continua false para ações gerais do mundo. A única autorização adicional é a abertura do inventário no modo solicitado, com limite de um gesto por sessão. Os testes sintéticos não certificam o botão do cliente real; o teste físico da 0.2.0 no Odin ainda é necessário. Capturas, nomes e conversas do usuário não pertencem ao repositório ou à CI pública.
+`GAME_EXECUTOR_VALIDATED` continua false para ações gerais do mundo. A única autorização adicional é a abertura do inventário no modo solicitado, com limite de um gesto por sessão. Os testes sintéticos não certificam o botão do cliente real; o teste físico da 0.2.1 no Odin ainda é necessário. Capturas, nomes e conversas do usuário não pertencem ao repositório ou à CI pública.
 
 ## Aparelho de referência
 
