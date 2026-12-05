@@ -18,10 +18,15 @@ public final class InspectionFlowTest {
         try{
             shell(automation,"wm size 1280x720");shell(automation,"wm density 160");
             context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-            for(int i=0;i<2 && AlbionAccessibilityService.connected==null;i++){
+            // UiAutomation can disconnect the previous test's service while its Java instance remains cached.
+            // Always establish a fresh native binding before testing this independent capture session.
+            shell(automation,"settings put secure enabled_accessibility_services ''");
+            long unbound=SystemClock.elapsedRealtime()+5000;while(AlbionAccessibilityService.connected!=null && SystemClock.elapsedRealtime()<unbound)SystemClock.sleep(100);
+            for(int i=0;i<2;i++){
                 shell(automation,"settings put secure enabled_accessibility_services ''");SystemClock.sleep(1000);
                 shell(automation,"settings put secure enabled_accessibility_services com.amaral.autobotalbion/.AlbionAccessibilityService");shell(automation,"settings put secure accessibility_enabled 1");
-                long end=SystemClock.elapsedRealtime()+15000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
+                long end=SystemClock.elapsedRealtime()+15000;while((AlbionAccessibilityService.connected==null || AlbionAccessibilityService.connected.foregroundBounds()==null) && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
+                if(AlbionAccessibilityService.connected!=null && AlbionAccessibilityService.connected.foregroundBounds()!=null)break;
             }
             assertNotNull(AlbionAccessibilityService.connected);
             UiObject2 start=device.wait(Until.findObject(By.text("Testar inspeção automática")),2000);
