@@ -13,6 +13,7 @@ public final class AlbionAccessibilityService extends AccessibilityService {
     public static volatile AlbionAccessibilityService connected;
     private final AtomicBoolean inFlight=new AtomicBoolean();
     private View overlay;
+    private TextView overlayLabel;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable refresh=this::refreshOverlay;
     @Override public void onServiceConnected(){connected=this;Session.INSTANCE.add(refresh);refreshOverlay();Session.INSTANCE.update("Acessibilidade conectada","Captura e teste de gestos disponíveis.");}
@@ -26,9 +27,16 @@ public final class AlbionAccessibilityService extends AccessibilityService {
         Rect bounds=new Rect();root.getBoundsInScreen(bounds);s.foreground=root.getPackageName()==null?"":root.getPackageName().toString();root.recycle();return bounds;
     }
     public void tap(float bx,float by,int bitmapWidth,int bitmapHeight,long captured,long token,int epoch,java.util.function.Consumer<Boolean> onStarted,Runnable completed){
+        dispatch(false,bx,by,bitmapWidth,bitmapHeight,captured,token,epoch,onStarted,completed);
+    }
+    public void tapInventory(float bx,float by,int bitmapWidth,int bitmapHeight,long captured,long token,int epoch,java.util.function.Consumer<Boolean> onStarted,Runnable completed){
+        dispatch(true,bx,by,bitmapWidth,bitmapHeight,captured,token,epoch,onStarted,completed);
+    }
+    private void dispatch(boolean inspection,float bx,float by,int bitmapWidth,int bitmapHeight,long captured,long token,int epoch,java.util.function.Consumer<Boolean> onStarted,Runnable completed){
         main.post(()->{
             Session s=Session.INSTANCE;Rect bounds=foregroundBounds();
-            if(bounds==null || token!=s.token || !TouchGate.permit(s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get())){
+            boolean permitted=inspection?s.confirmed==0 && SystemClock.elapsedRealtime()<=s.inspectionDeadline && TouchGate.permitInventory(s.inspection,s.gestures,s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get()):TouchGate.permit(s.active,s.diagnostic,s.foreground,s.activity,SystemClock.elapsedRealtime(),captured,epoch,s.epoch,inFlight.get());
+            if(bounds==null || token!=s.token || !permitted){
                 if(s.report!=null)s.report.event("gesture_blocked","age_ms="+(SystemClock.elapsedRealtime()-captured)+" active="+s.active+" token="+(token==s.token)+" epoch="+epoch+"/"+s.epoch+" foreground="+s.foreground+" activity="+s.activity+" bounds="+bounds+" in_flight="+inFlight.get());
                 onStarted.accept(false);return;
             }
@@ -46,19 +54,20 @@ public final class AlbionAccessibilityService extends AccessibilityService {
                 @Override public void onCancelled(GestureDescription g){inFlight.set(false);if(s.report!=null)s.report.event("gesture_cancelled","Gesto interrompido; não repetir automaticamente.");}
             },main);
             onStarted.accept(accepted);
-            if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent","Gesto de teste enviado; resultado ainda não confirmado.");}else{inFlight.set(false);if(s.report!=null)s.report.event("gesture_blocked","dispatchGesture rejected by Android");}
+            if(accepted){s.gestures++;if(s.report!=null)s.report.event("gesture_sent",inspection?"Toque limitado no menu de inventário; aguardar confirmação.":"Gesto de teste enviado; resultado ainda não confirmado.");}else{inFlight.set(false);if(s.report!=null)s.report.event("gesture_blocked","dispatchGesture rejected by Android");}
         });
     }
     private void refreshOverlay(){
         Session s=Session.INSTANCE;WindowManager wm=getSystemService(WindowManager.class);
-        if(!s.active){if(overlay!=null){wm.removeView(overlay);overlay=null;}return;}
+        if(!s.active){if(overlay!=null){wm.removeView(overlay);overlay=null;overlayLabel=null;}return;}
         if(overlay==null){
             LinearLayout row=new LinearLayout(this);row.setPadding(12,4,12,4);row.setBackgroundColor(0xee152e24);
-            TextView label=new TextView(this);label.setTextColor(Color.WHITE);label.setText("Autobot · captura local");row.addView(label);
+            overlayLabel=new TextView(this);overlayLabel.setTextColor(Color.WHITE);overlayLabel.setText("Autobot · captura local");row.addView(overlayLabel);
             Button stop=new Button(this);stop.setText("PARAR");stop.setOnClickListener(v->{s.stop("Parada pelo botão flutuante.");startService(new android.content.Intent(this,CaptureService.class).setAction(CaptureService.STOP));});row.addView(stop);overlay=row;
             WindowManager.LayoutParams p=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=40;wm.addView(overlay,p);
         }
+        if(overlayLabel!=null)overlayLabel.setText(s.inspection?s.status:"Autobot · captura local");
     }
     @Override public void onInterrupt(){Session.INSTANCE.stop("Serviço de acessibilidade interrompido.");stopService(new android.content.Intent(this,CaptureService.class));}
     @Override public void onDestroy(){Session.INSTANCE.remove(refresh);Session.INSTANCE.stop("Acessibilidade desconectada.");stopService(new android.content.Intent(this,CaptureService.class));if(overlay!=null){getSystemService(WindowManager.class).removeView(overlay);overlay=null;}if(connected==this)connected=null;super.onDestroy();}

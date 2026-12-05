@@ -30,7 +30,7 @@ public final class CaptureService extends Service {
     private final MediaProjection.Callback callback=new MediaProjection.Callback(){
         @Override public void onStop(){Session.INSTANCE.stop("Captura encerrada pelo Android. É necessária uma nova autorização para reiniciar.");stopSelf();}
         @Override public void onCapturedContentResize(int w,int h){if(handler!=null)handler.post(()->resize(w,h));}
-        @Override public void onCapturedContentVisibilityChanged(boolean visible){Session.INSTANCE.contentVisible=visible;if(!visible)Session.INSTANCE.update("Captura pausada","O conteúdo compartilhado não está visível. Volte ao jogo/app de teste.");}
+        @Override public void onCapturedContentVisibilityChanged(boolean visible){if(!Session.INSTANCE.active)return;Session.INSTANCE.contentVisible=visible;if(!visible)Session.INSTANCE.update("Captura pausada","O conteúdo compartilhado não está visível. Volte ao jogo/app de teste.");}
     };
     @Override public void onCreate(){super.onCreate();getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("capture","Sessão Autobot",NotificationManager.IMPORTANCE_LOW));}
     @Override public int onStartCommand(Intent intent,int flags,int startId){
@@ -85,7 +85,7 @@ public final class CaptureService extends Service {
             if(bitmap.getWidth()>1280){Bitmap scaled=Bitmap.createScaledBitmap(bitmap,1280,Math.max(1,Math.round(bitmap.getHeight()*1280f/bitmap.getWidth())),true);bitmap.recycle();bitmap=scaled;}
             lastAccepted=now;
             if(analyzer.accept(bitmap,now,s.token,s.epoch))bitmap=null;
-        }catch(Exception e){if(Session.INSTANCE.report!=null)Session.INSTANCE.report.event("capture_error",e.toString());Session.INSTANCE.update("Captura indisponível",e.getMessage()==null?e.toString():e.getMessage());}
+        }catch(Exception e){if(Session.INSTANCE.active){if(Session.INSTANCE.report!=null)Session.INSTANCE.report.event("capture_error",e.toString());Session.INSTANCE.update("Captura indisponível",e.getMessage()==null?e.toString():e.getMessage());}}
         finally{if(image!=null)image.close();if(bitmap!=null)bitmap.recycle();}
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(Build.VERSION.SDK_INT<34 && handler!=null){DisplayMetrics m=metrics();handler.post(()->resize(m.widthPixels,m.heightPixels));}}

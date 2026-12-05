@@ -1,4 +1,4 @@
-# Autobot Albion — Android 0.1.1
+# Autobot Albion — Android 0.2.0
 
 Base nativa sem root para validar captura, OCR local e o caminho de gestos. O aplicativo pede autorização do Android para cada sessão de captura e usa um serviço de acessibilidade habilitado pelo usuário. O catálogo e as regras de prioridade vêm do projeto existente; o pacote não contém imagens nem código do cliente do jogo.
 
@@ -10,19 +10,26 @@ Base nativa sem root para validar captura, OCR local e o caminho de gestos. O ap
 | Rotação e redimensionamento | Atualizam a superfície e invalidam decisões anteriores |
 | OCR | Modelo latino embarcado, processamento local |
 | Vida no HUD do Albion | Fração no canto superior esquerdo, com bandas vermelha/azul e rejeição de candidatos ambíguos |
-| Carga, inventário, sets e montaria | Leitura móvel ainda pendente; valores desconhecidos não viram zero |
+| Inventário e carga | Painel ancorado por título/rodapé, dois percentuais preservados e planejamento conservador |
+| Itens, sets e montaria | Identificação móvel ainda pendente; não equipar nem desmontar automaticamente |
 | Plano de prioridade | Regras disponíveis, alimentadas apenas por evidência reconhecida |
-| Gestos | Teste nativo na tela do próprio aplicativo, com confirmação visual posterior |
+| Gestos | Diagnóstico local e abertura limitada do inventário, conforme modo solicitado |
 | Coleta, caça, navegação e venda no Albion móvel | Ainda não habilitadas nem validadas |
 | Relatório | ZIP local com eventos, observação e última imagem substituída |
 
-Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_VALIDATED` permanece false; o aplicativo não envia toques ao Albion nesta primeira base. O próximo marco é obter capturas reais do cliente Android para implementar e validar controles, inventário e alvos específicos. Layout e ações do Windows não certificam a interface móvel.
+Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_VALIDATED` permanece false; o modo de observação não envia toques ao Albion; a inspeção limitada é descrita abaixo. O próximo marco é obter capturas reais do cliente Android para implementar e validar controles, inventário e alvos específicos. Layout e ações do Windows não certificam a interface móvel.
 
-## Ajustes 0.1.1
+## Inspeção limitada 0.2.0
 
-O primeiro relatório real do Odin confirmou captura e OCR, mas a fração de vida apareceu sem o rótulo textual exigido anteriormente. O leitor agora cruza texto, posição e bandas do HUD; não aceita qualquer fração do chat ou da barra de energia como vida. Carga real permanece desconhecida até haver um leitor de inventário. A parada é idempotente e conserva o primeiro motivo, inclusive quando chega um callback tardio da projeção.
+**Observar Albion e planejar** continua sem entradas no jogo. **Inspecionar inventário automaticamente** é uma tarefa separada e explícita: tenta abrir o menu com no máximo um toque, confirma o painel e lê sua carga. Se já estiver aberto, lê sem clicar. A tarefa não move, desmonta, equipa, coleta, combate, descarta nem vende.
 
-Não há nova captura do usuário comprovando a 0.1.1 em hardware. Os testes usam dados e imagens sintéticos; a captura privada recebida não pertence ao repositório nem aos artefatos públicos.
+O perfil de botão é limitado ao Odin em paisagem. Exige HUD de vida, mapa conhecido e assinatura de cor do botão; botão, HUD e nome do mapa são comparados com um quadro posterior antes do toque. Permissão, janela, token, geometria e idade da imagem são checados novamente no envio. Gesto aceito não é repetido, mesmo se cancelado. A tarefa expira após 60 segundos sem confirmação. Mudança visual antes do envio exige reconhecer novamente. O modo de teste interno só aparece em builds de debug e usa desenho sintético na própria Activity.
+
+O leitor de inventário exige título e botões de classificar/empilhar no painel direito. Lê separadamente percentual atual e percentual secundário entre parênteses; usa o maior como referência conservadora de planejamento. Não usa percentuais do chat nem presume a identidade da montaria a partir desses números. Leitura de itens e sets continua pendente: `inventory_scan_complete` é false.
+
+Cada imagem exportada agora vem do mesmo quadro da observação JSON (`evidence_paired`, `frame_index`, `captured_ms`). Apenas `latest.jpg` é mantida e substituída. Isso corrige a divergência entre a imagem mais antiga e o último OCR dos relatórios anteriores. O primeiro motivo de parada é preservado.
+
+`GAME_EXECUTOR_VALIDATED` continua false para ações gerais do mundo. A única autorização adicional é a abertura do inventário no modo solicitado, com limite de um gesto por sessão. Os testes sintéticos não certificam o botão do cliente real; o teste físico da 0.2.0 no Odin ainda é necessário. Capturas, nomes e conversas do usuário não pertencem ao repositório ou à CI pública.
 
 ## Aparelho de referência
 

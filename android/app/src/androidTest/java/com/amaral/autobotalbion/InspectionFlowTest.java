@@ -1,0 +1,41 @@
+package com.amaral.autobotalbion;
+import android.content.*;
+import android.os.SystemClock;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.*;
+import java.util.regex.Pattern;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+@RunWith(AndroidJUnit4.class)
+public final class InspectionFlowTest {
+    private void shell(android.app.UiAutomation a,String command) throws Exception {try(var fd=a.executeShellCommand(command);var in=new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)){byte[] b=new byte[4096];while(in.read(b)!=-1){}}}
+    @Test public void nativeGestureOpensSyntheticInventoryAndReadsCargoOnce() throws Exception {
+        Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+        var inst=InstrumentationRegistry.getInstrumentation();var automation=inst.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);var context=inst.getTargetContext();var device=UiDevice.getInstance(inst);
+        device.setOrientationNatural();int oldW=device.getDisplayWidth(),oldH=device.getDisplayHeight(),oldDensity=context.getResources().getDisplayMetrics().densityDpi;
+        try{
+            shell(automation,"wm size 1280x720");shell(automation,"wm density 160");
+            context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            for(int i=0;i<2 && AlbionAccessibilityService.connected==null;i++){
+                shell(automation,"settings put secure enabled_accessibility_services ''");SystemClock.sleep(1000);
+                shell(automation,"settings put secure enabled_accessibility_services com.amaral.autobotalbion/.AlbionAccessibilityService");shell(automation,"settings put secure accessibility_enabled 1");
+                long end=SystemClock.elapsedRealtime()+15000;while(AlbionAccessibilityService.connected==null && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
+            }
+            assertNotNull(AlbionAccessibilityService.connected);
+            UiObject2 start=device.wait(Until.findObject(By.text("Testar inspeção automática")),2000);
+            if(start==null){new UiScrollable(new UiSelector().scrollable(true)).scrollIntoView(new UiSelector().text("Testar inspeção automática"));start=device.wait(Until.findObject(By.text("Testar inspeção automática")),10000);}
+            assertNotNull(start);start.click();device.wait(Until.findObject(By.res("android","button1")),10000);
+            UiObject2 spinner=device.findObject(By.clazz("android.widget.Spinner"));if(spinner==null)spinner=device.findObject(By.text(Pattern.compile("(?i).*single app.*")));
+            if(spinner!=null){spinner.click();UiObject2 entire=device.wait(Until.findObject(By.textContains("Entire screen")),3000);if(entire!=null)entire.click();}
+            boolean allowed=false;for(int i=0;i<5 && !allowed;i++){try{UiObject2 allow=device.wait(Until.findObject(By.res("android","button1")),3000);if(allow!=null && allow.isEnabled()){allow.click();allowed=true;}}catch(StaleObjectException changed){SystemClock.sleep(200);}}
+            assertTrue(allowed);long end=SystemClock.elapsedRealtime()+80000;while(Session.INSTANCE.confirmed<1 && SystemClock.elapsedRealtime()<end)SystemClock.sleep(200);
+            assertEquals(Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);assertEquals(1,Session.INSTANCE.gestures);SystemClock.sleep(1800);assertEquals(1,Session.INSTANCE.gestures);
+            Session.INSTANCE.report.export(context);
+        }finally{
+            Session.INSTANCE.stop("Inspection test stopped");context.stopService(new Intent(context,CaptureService.class));SystemClock.sleep(1000);
+            shell(automation,"wm size "+oldW+"x"+oldH);shell(automation,"wm density "+oldDensity);device.setOrientationNatural();
+        }
+    }
+}
