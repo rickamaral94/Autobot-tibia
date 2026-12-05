@@ -1,4 +1,4 @@
-# Autobot Albion — Android 0.2.2
+# Autobot Albion — Android 0.2.3
 
 Base nativa sem root para validar captura, OCR local e o caminho de gestos. O aplicativo pede autorização do Android para cada sessão de captura e usa um serviço de acessibilidade habilitado pelo usuário. O catálogo e as regras de prioridade vêm do projeto existente; o pacote não contém imagens nem código do cliente do jogo.
 
@@ -19,11 +19,11 @@ Base nativa sem root para validar captura, OCR local e o caminho de gestos. O ap
 
 Não confundir o teste sintético com jogo autônomo. `TouchGate.GAME_EXECUTOR_VALIDATED` permanece false; o modo de observação não envia toques ao Albion; a inspeção limitada é descrita abaixo. O próximo marco é obter capturas reais do cliente Android para implementar e validar controles, inventário e alvos específicos. Layout e ações do Windows não certificam a interface móvel.
 
-## Inspeção limitada 0.2.2
+## Inspeção limitada 0.2.3
 
 **Observar Albion e planejar** continua sem entradas no jogo. **Inspecionar inventário automaticamente** é uma tarefa separada e explícita: tenta abrir o menu com no máximo um toque, confirma o painel e lê sua carga. Se já estiver aberto, lê sem clicar. A tarefa não move, desmonta, equipa, coleta, combate, descarta nem vende.
 
-Na 0.2.1, um ícone circular de outro menu pôde passar pelo detector genérico. A 0.2.2 exige marcar o controle correto em uma captura local com a mochila fechada. O app só usa o ponto salvo se a aparência corresponder em dois quadros, na mesma resolução e com o Albion em tela cheia. A inspeção falha sem toque ao mudar o layout. O relatório inclui as coordenadas enviadas ao Android e o primeiro quadro reconhecido após o gesto.
+Na 0.2.1, um ícone circular de outro menu pôde passar pelo detector genérico. A calibração exige marcar o controle correto em uma captura local com a mochila fechada. O app só usa o ponto salvo se a aparência corresponder em dois quadros, na mesma resolução e com o Albion em tela cheia. A inspeção falha sem toque ao mudar o layout. O relatório inclui as coordenadas enviadas ao Android e o primeiro quadro reconhecido após o gesto.
 
 O fluxo espera até 60 segundos por um controle elegível, até 8 segundos após o toque por evidência do painel e até 15 segundos após reconhecer o painel para ler a carga. O relatório registra cada marco independentemente. O reconhecimento tardio da tela permanece disponível para observação, mas não confirma retroativamente uma tentativa expirada.
 
@@ -31,7 +31,7 @@ O leitor de inventário exige título e botões de classificar/empilhar no paine
 
 Cada imagem exportada agora vem do mesmo quadro da observação JSON (`evidence_paired`, `frame_index`, `captured_ms`). Apenas `latest.jpg` é mantida e substituída. Isso corrige a divergência entre a imagem mais antiga e o último OCR dos relatórios anteriores. O primeiro motivo de parada é preservado.
 
-`GAME_EXECUTOR_VALIDATED` continua false para ações gerais do mundo. A única autorização adicional é a abertura do inventário no modo solicitado, com limite de um gesto por sessão. Os testes sintéticos não certificam o botão do cliente real; o teste físico da 0.2.2 no Odin ainda é necessário. Capturas, nomes e conversas do usuário não pertencem ao repositório ou à CI pública.
+`GAME_EXECUTOR_VALIDATED` continua false para ações gerais do mundo. A única autorização adicional é a abertura do inventário no modo solicitado, com limite de um gesto por sessão. Os testes sintéticos não certificam o botão do cliente real; o teste físico da 0.2.3 no Odin ainda é necessário. Capturas, nomes e conversas do usuário não pertencem ao repositório ou à CI pública.
 
 ## Aparelho de referência
 
@@ -58,3 +58,7 @@ gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 ```
 
 A CI gera `app-release-unsigned.apk` e executa um teste de captura/OCR/gesto em emulador. Esse APK intermediário não deve ser distribuído como pacote final. A assinatura final usa a chave privada mantida pelo proprietário, com backup separado; chaves e senhas não pertencem ao GitHub nem ao artefato público de CI. O identificador `com.amaral.autobotalbion` deve permanecer estável para atualizações.
+
+## Trajeto de retorno
+
+Com carga a partir de 85%, o app consulta as rotas estáticas azuis e amarelas para uma cidade real do atlas embutido. A região precisa ser lida no HUD superior direito. Se a mochila cobrir esse HUD, a origem anterior vale até 12 segundos. Se a carga deixar de aparecer, a última leitura pode orientar o plano por até 60 segundos. Ambos os valores expiram ao trocar a geometria da captura e suas idades aparecem separadas do OCR atual no ZIP. O trajeto fica visível no painel depois de parar. As rotas descrevem o atlas incluído no APK. O usuário faz as travessias manualmente.

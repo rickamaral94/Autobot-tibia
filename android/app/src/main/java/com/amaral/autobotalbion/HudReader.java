@@ -13,7 +13,7 @@ public final class HudReader {
         return HudHealth.read(lines(text),bitmap.getWidth(),bitmap.getHeight(),bitmap::getPixel);
     }
     public static InventoryEvidence.Reading inventory(Bitmap bitmap,Text text){return InventoryEvidence.read(lines(text),bitmap.getWidth(),bitmap.getHeight());}
-    private static ArrayList<HudHealth.Line> lines(Text text){
+    static ArrayList<HudHealth.Line> lines(Text text){
         ArrayList<HudHealth.Line> lines=new ArrayList<>();
         for(Text.TextBlock block:text.getTextBlocks())for(Text.Line line:block.getLines()){
             Rect box=line.getBoundingBox();

@@ -78,6 +78,15 @@ public final class InspectionFlowTest {
             assertEquals(Session.INSTANCE.detail,1,Session.INSTANCE.confirmed);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);SystemClock.sleep(1800);assertEquals("inspection dispatch count",1,Session.INSTANCE.gestures);
             try (ZipFile report = new ZipFile(Session.INSTANCE.report.export(context))) {
                 assertNotNull("first post-gesture frame is retained", report.getEntry("first-after-gesture.jpg"));
+                try (var input = report.getInputStream(report.getEntry("report.json"))) {
+                    JSONObject observation = new JSONObject(new String(input.readAllBytes(),
+                            java.nio.charset.StandardCharsets.UTF_8)).getJSONObject("observation");
+                    assertTrue("open panel covers the live zone", observation.isNull("zone"));
+                    assertEquals("Yew Wood", observation.getString("planning_zone"));
+                    assertTrue("origin is previous frame evidence", observation.getLong("planning_zone_age_ms") > 0);
+                    assertEquals("Lymhurst", observation.getJSONObject("return_route").getString("next_zone"));
+                    assertEquals(243d, observation.getDouble("planning_load"), .01);
+                }
             }
         }finally{
             Session.INSTANCE.stop("Inspection test stopped");context.stopService(new Intent(context,CaptureService.class));SystemClock.sleep(1000);

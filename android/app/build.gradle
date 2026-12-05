@@ -6,8 +6,8 @@ android {
         applicationId 'com.amaral.autobotalbion'
         minSdk 29
         targetSdk 36
-        versionCode 5
-        versionName '0.2.2'
+        versionCode 6
+        versionName '0.2.3'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     buildFeatures { buildConfig true }
@@ -28,7 +28,8 @@ dependencies {
 tasks.register('prepareKnowledge', Exec) {
     workingDir rootProject.projectDir.parentFile
     commandLine 'python3', 'scripts/android/export_knowledge.py', '--output', "${project.buildDir}/generated/knowledge/catalog.json"
-    inputs.files(rootProject.file('../autobot/knowledge/data/items.json.gz'), rootProject.file('../autobot/knowledge/data/zones.json.gz'), rootProject.file('../autobot/knowledge/data/manifest.json'), rootProject.file('../scripts/android/export_knowledge.py'))
+    inputs.dir(rootProject.file('../autobot/knowledge'))
+    inputs.file(rootProject.file('../scripts/android/export_knowledge.py'))
     outputs.file("${project.buildDir}/generated/knowledge/catalog.json")
 }
 tasks.named('preBuild').configure { dependsOn 'prepareKnowledge' }

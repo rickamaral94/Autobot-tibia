@@ -8,12 +8,14 @@ import com.google.mlkit.vision.text.*;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import com.amaral.autobotalbion.core.*;
 import org.json.*;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class FrameAnalyzer implements AutoCloseable {
     private final KnowledgeStore knowledge;
     private final TextRecognizer recognizer;
     private final InventoryCalibration calibration;
+    private final RouteEvidence routeEvidence = new RouteEvidence();
     public FrameAnalyzer(android.content.Context context) throws java.io.IOException,JSONException {
         knowledge = new KnowledgeStore(context);
         recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
@@ -136,7 +138,8 @@ public final class FrameAnalyzer implements AutoCloseable {
             boolean labelDiagnostic=s.diagnostic && !s.inspection;
             HudHealth.Reading hud=labelDiagnostic?null:HudReader.health(bitmap,text);
             InventoryEvidence.Reading inventory=labelDiagnostic?null:HudReader.inventory(bitmap,text);
-            String zone=knowledge.zone(raw);
+            String zone = inventory == null && !labelDiagnostic
+                    ? knowledge.zone(HudReader.lines(text), bitmap.getWidth(), bitmap.getHeight()) : null;
             Double health=null;
             if(labelDiagnostic)health=Evidence.labeledHealth(raw);else if(hud!=null)health=hud.percent();
             // Only panel-anchored percentages are cargo evidence; chat is ignored.
@@ -147,7 +150,18 @@ public final class FrameAnalyzer implements AutoCloseable {
                 }
                 inspect(bitmap, hud, inventory, captured, token, epoch);
             }
-            DecisionEngine.Plan plan=s.engine.decide(new DecisionEngine.State(health,load,null,false,false,false,false,false));
+            RouteEvidence.Reading basis = routeEvidence.observe(epoch, captured, zone, inventory != null, load);
+            DecisionEngine.Plan plan = s.engine.decide(
+                    new DecisionEngine.State(health, basis.load(), null, false, false, false, false, false));
+            boolean advisingReturn = !labelDiagnostic && plan.goal() == DecisionEngine.Goal.SELL
+                    && basis.load() != null && basis.load() >= DecisionEngine.RETURN_LOAD_PERCENT;
+            List<KnowledgeStore.Zone> route = advisingReturn ? knowledge.returnRoute(basis.zone()) : List.of();
+            String routeBlocker = advisingReturn && route.isEmpty()
+                    ? (basis.zone() == null ? "ZONE_NOT_OBSERVED" : "NO_STATIC_ROYAL_ROUTE") : null;
+            String routeNote = routeBlocker == null ? "" : basis.zone() == null
+                    ? " Deixe o nome da região visível para montar o trajeto."
+                    : " O atlas não tem trajeto azul/amarelo para esta região.";
+            s.returnHint = route.isEmpty() ? null : returnHint(route, basis);
             try{s.report.evidence(new JSONObject().put("health",health==null?JSONObject.NULL:health).put("load",load==null?JSONObject.NULL:load)
                 .put("health_source",labelDiagnostic?"diagnostic_label":hud==null?"unavailable":"albion_hud_red_blue")
                 .put("hud",hud==null?JSONObject.NULL:new JSONObject().put("current",hud.current()).put("maximum",hud.maximum()).put("left",hud.left()).put("top",hud.top()).put("right",hud.right()).put("bottom",hud.bottom()).put("red_ratio",hud.red()).put("blue_ratio",hud.blue()))
@@ -159,7 +173,14 @@ public final class FrameAnalyzer implements AutoCloseable {
                 .put("inventory_gesture_at_ms",inspectionTask.sentAt()<0?JSONObject.NULL:inspectionTask.sentAt())
                 .put("inventory_panel_at_ms",inspectionTask.panelAt()<0?JSONObject.NULL:inspectionTask.panelAt())
                 .put("frame_index",s.frames).put("captured_ms",captured)
-                .put("zone",zone==null?JSONObject.NULL:zone).put("catalogue_items",knowledge.itemCount).put("catalogue_zones",knowledge.zoneCount).put("goal",plan.goal().name()).put("reason",plan.reason()).put("ocr",raw.substring(0,Math.min(3000,raw.length()))).put("frame_epoch",epoch).put("ocr_ms",SystemClock.elapsedRealtime()-captured).put("capture_width",bitmap.getWidth()).put("capture_height",bitmap.getHeight()),bitmap);}catch(JSONException e){s.report.event("json_error",e.toString());}
+                .put("zone",nullable(zone))
+                .put("planning_zone", nullable(basis.zone()))
+                .put("planning_zone_age_ms", nullable(basis.zoneAgeMs()))
+                .put("planning_load", nullable(basis.load()))
+                .put("planning_load_age_ms", nullable(basis.loadAgeMs()))
+                .put("return_route", route.isEmpty() ? JSONObject.NULL : routeJson(route))
+                .put("return_route_blocker", nullable(routeBlocker))
+                .put("catalogue_items",knowledge.itemCount).put("catalogue_zones",knowledge.zoneCount).put("goal",plan.goal().name()).put("reason",plan.reason()).put("ocr",raw.substring(0,Math.min(3000,raw.length()))).put("frame_epoch",epoch).put("ocr_ms",SystemClock.elapsedRealtime()-captured).put("capture_width",bitmap.getWidth()).put("capture_height",bitmap.getHeight()),bitmap);}catch(JSONException e){s.report.event("json_error",e.toString());}
             if(s.inspection){
                 InspectionTask.State state=inspectionTask.state();
                 String note = switch (state) {
@@ -174,7 +195,7 @@ public final class FrameAnalyzer implements AutoCloseable {
                                 + ". " + plan.reason();
                     case FAILED -> inspectionFailure();
                 };
-                s.update(inspectionLabel(state), note);
+                s.update(inspectionLabel(state), note + (state == InspectionTask.State.COMPLETE ? routeNote : ""));
             }else if(s.diagnostic){
                 if(Evidence.diagnosticConfirmation(raw) && testSent && captured>testSentAt && !testConfirmed){testConfirmed=true;s.confirmed++;s.report.event("test_result","Toque confirmado por OCR de um quadro posterior.");s.update("Teste confirmado","Captura → OCR → gesto → resultado observado. Isto não valida o Albion.");return;}
                 if(!testSent && !testPending){
@@ -189,12 +210,39 @@ public final class FrameAnalyzer implements AutoCloseable {
                     }
                 }
             }else{
-                s.update(goalLabel(plan.goal()),(health==null?"Vida não reconhecida. ":String.format(java.util.Locale.ROOT,"Vida %.0f%%. ",health))+plan.reason()+" Coleta, combate, rotas e vendas ainda indisponíveis nesta versão.");
+                s.update(goalLabel(plan.goal()),(health==null?"Vida não reconhecida. ":String.format(java.util.Locale.ROOT,"Vida %.0f%%. ",health))+plan.reason()+routeNote);
             }
         }).addOnFailureListener(error->{if(s.active && token==s.token)s.update("Falha de OCR",error.getMessage()==null?error.toString():error.getMessage());})
           .addOnCompleteListener(task->finish(bitmap));
         return true;
     }
+    private static Object nullable(Object value) {
+        return value == null ? JSONObject.NULL : value;
+    }
+
+    private JSONObject routeJson(List<KnowledgeStore.Zone> route) throws JSONException {
+        JSONArray steps = new JSONArray();
+        for (KnowledgeStore.Zone zone : route) {
+            steps.put(new JSONObject().put("id", zone.id()).put("name", zone.name()).put("color", zone.color()));
+        }
+        return new JSONObject()
+                .put("source", "bundled_atlas")
+                .put("atlas_revision", knowledge.atlasRevision)
+                .put("destination", route.get(route.size() - 1).name())
+                .put("next_zone", route.size() > 1 ? route.get(1).name() : JSONObject.NULL)
+                .put("steps", steps);
+    }
+
+    private static Session.ReturnHint returnHint(List<KnowledgeStore.Zone> route, RouteEvidence.Reading basis) {
+        String city = route.get(route.size() - 1).name();
+        String next = route.size() == 1 ? "Na cidade: " + city : "Próxima saída: " + route.get(1).name();
+        List<String> names = route.stream().map(KnowledgeStore.Zone::name).collect(java.util.stream.Collectors.toList());
+        String summary = "Retorno pelo atlas: " + String.join(" → ", names) + ". " + next + ".";
+        if (basis.zoneAgeMs() > 0) summary += " Origem lida antes de abrir a mochila.";
+        if (basis.loadAgeMs() > 0) summary += " Baseado na última leitura de carga.";
+        return new Session.ReturnHint(next, summary);
+    }
+
     private void inspect(Bitmap bitmap, HudHealth.Reading hud, InventoryEvidence.Reading inventory,
                          long captured, long token, int epoch) {
         Session s = Session.INSTANCE;

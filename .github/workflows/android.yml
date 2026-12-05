@@ -35,11 +35,12 @@ jobs:
               catalogue = json.loads(apk.read('assets/catalog.json'))
               assert len(catalogue['items']) > 10000
               assert len(catalogue['zones']) > 1000
+              assert catalogue['return_routes']['1211'] == ['1211', '1000']
           PYCODE
       - name: Stage unsigned APK and signing verifier
         run: |
           mkdir -p android-package
-          cp android/app/build/outputs/apk/release/app-release-unsigned.apk android-package/AutobotAlbion-Android-0.2.2-unsigned.apk
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk android-package/AutobotAlbion-Android-0.2.3-unsigned.apk
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" android-package/apksigner.jar
       - uses: actions/upload-artifact@v4
         with:
