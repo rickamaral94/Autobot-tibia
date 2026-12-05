@@ -98,19 +98,26 @@ jobs:
             adb install -r device-test-apks/debug/app-debug.apk
             adb install -r device-test-apks/androidTest/debug/app-debug-androidTest.apk
             adb shell pm grant com.amaral.autobotalbion android.permission.POST_NOTIFICATIONS
-            adb shell am instrument -w com.amaral.autobotalbion.test/androidx.test.runner.AndroidJUnitRunner | tee android-device-test.log
+            # Independent instrumentation processes avoid carrying UiAutomation accessibility suppression across capture sessions.
+            adb shell am instrument -w -e class com.amaral.autobotalbion.CaptureGestureTest,com.amaral.autobotalbion.HudReaderTest,com.amaral.autobotalbion.InventoryReaderTest com.amaral.autobotalbion.test/androidx.test.runner.AndroidJUnitRunner | tee android-device-test.log
+            adb exec-out run-as com.amaral.autobotalbion cat cache/Albion-Android-relatorio.zip > android-diagnostic-report.zip
+            adb shell am force-stop com.amaral.autobotalbion
+            adb shell am instrument -w -e class com.amaral.autobotalbion.InspectionFlowTest com.amaral.autobotalbion.test/androidx.test.runner.AndroidJUnitRunner | tee android-inspection-test.log
             adb logcat -d > android-logcat.txt
             adb shell dumpsys accessibility > android-accessibility.txt
             adb exec-out screencap -p > android-test-screen.png
             adb exec-out run-as com.amaral.autobotalbion cat cache/Albion-Android-relatorio.zip > android-test-report.zip
             python3 -c "import zipfile; p='android-test-report.zip'; print(zipfile.ZipFile(p).read('report.json').decode() if zipfile.is_zipfile(p) else 'No session report before initialization')"
-            grep -q 'OK (4 tests)' android-device-test.log
+            grep -q 'OK (3 tests)' android-device-test.log
+            grep -q 'OK (1 test)' android-inspection-test.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: AlbionAndroid-device-checks-${{ matrix.profile }}
           path: |
             android-device-test.log
+            android-inspection-test.log
+            android-diagnostic-report.zip
             android-logcat.txt
             android-accessibility.txt
             android-test-screen.png
